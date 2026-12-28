@@ -182,13 +182,15 @@ pub fn definitions() -> Vec<Value> {
             "system_overview",
             "System overview",
             "What the computer is doing right now: CPU (total and per core), memory and swap, \
-             paging, each drive's activity, network traffic, the number of processes and the \
+             paging, each drive's activity, network traffic per adapter, the number of processes and the \
              five busiest (this app's own marked self). Per graphics card: usage, video \
              memory, temperature, hotspot temperature, clocks, power draw (chip_power_watts: \
              the GPU chip; board_power_watts: the whole card) and fan. What a card or its \
              driver doesn't report is null and listed in not_available; it is never 0 (a \
              fan of 0 stands still; the clock is momentary and drops to 0 while the card \
              has nothing to do, even between frames, so use the averages in history). \
+             A virtual adapter's traffic (WSL, a VPN) also passes a physical one or stays on \
+             the computer: don't add it to the total. \
              cpu.unattributed_percent is the CPU no process explains.",
             none.clone(),
         ),
@@ -534,7 +536,7 @@ fn system_overview(ctx: &mut Context) -> Result<Value, String> {
             nets.iter()
                 .filter(|n| n.received_bytes_per_sec + n.sent_bytes_per_sec > 0)
                 .map(|n| {
-                    json!({"adapter": n.name,
+                    json!({"adapter": n.name, "virtual": n.is_virtual,
                        "received_kib_per_s": kib(n.received_bytes_per_sec),
                        "sent_kib_per_s": kib(n.sent_bytes_per_sec)})
                 })

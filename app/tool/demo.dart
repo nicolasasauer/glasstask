@@ -79,6 +79,9 @@ class Demo {
   /// The sensors of second t, if the demo has any.
   SensorsSample Function(int t)? sensors;
 
+  /// The network adapters at second t, in place of the demo's own.
+  List<NetworkSample> Function(int t)? networks;
+
   final _procs = <_Proc>[
     _Proc(4, 'System', r'C:\Windows\System32\ntoskrnl.exe', start: 90000),
     _Proc(812, 'svchost.exe', r'C:\Windows\System32\svchost.exe', parent: 700),
@@ -372,19 +375,23 @@ class Demo {
             writeBytesPerSec: 0,
           ),
       ],
-      networks: [
-        NetworkSample(
-          name: 'Ethernet',
-          receivedBytesPerSec: (download + net * 400 * 1024 + 2 * _mib * video)
-              .round(),
-          sentBytesPerSec: (upload + net * 120 * 1024).round(),
-        ),
-        NetworkSample(
-          name: 'Wi-Fi',
-          receivedBytesPerSec: (net * 900 * 1024).round(),
-          sentBytesPerSec: (net * 200 * 1024).round(),
-        ),
-      ],
+      networks:
+          networks?.call(t) ??
+          [
+            NetworkSample(
+              name: 'Ethernet',
+              isVirtual: false,
+              receivedBytesPerSec:
+                  (download + net * 400 * 1024 + 2 * _mib * video).round(),
+              sentBytesPerSec: (upload + net * 120 * 1024).round(),
+            ),
+            NetworkSample(
+              name: 'Wi-Fi',
+              isVirtual: false,
+              receivedBytesPerSec: (net * 900 * 1024).round(),
+              sentBytesPerSec: (net * 200 * 1024).round(),
+            ),
+          ],
       gpus: [
         GpuSample(
           id: 'gpu0',
@@ -593,6 +600,7 @@ Future<StreamController<SystemSample>> pumpDemo(
   void Function(AppSettings settings)? configure,
   SensorsSample Function(int t)? sensors,
   bool secondGpu = false,
+  List<NetworkSample> Function(int t)? networks,
 }) async {
   await tester.runAsync(loadFonts);
   tester.view.physicalSize = size;
@@ -602,7 +610,8 @@ Future<StreamController<SystemSample>> pumpDemo(
     ..networkPerProcess = networkPerProcess
     ..diskAllIo = diskAllIo
     ..sensors = sensors
-    ..secondGpu = secondGpu;
+    ..secondGpu = secondGpu
+    ..networks = networks;
   final stream = StreamController<SystemSample>();
   final controller = MonitorController(stream.stream);
   addTearDown(controller.dispose);
