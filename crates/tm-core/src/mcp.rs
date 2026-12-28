@@ -23,7 +23,8 @@ pub const SERVER_EXE: &str = if cfg!(windows) {
 
 const SETTINGS_FILE: &str = "mcp.conf";
 
-/// The commands that only read, in the order the app lists them.
+/// The commands that change nothing, in the order the app lists them. An
+/// export of a measurement writes a new file, always in its own folder.
 pub const READ_TOOLS: &[&str] = &[
     "system_overview",
     "list_processes",
@@ -39,6 +40,10 @@ pub const READ_TOOLS: &[&str] = &[
     "storage_overview",
     "storage_folders",
     "storage_changes",
+    "measurement_start",
+    "measurement_stop",
+    "measurement_result",
+    "measurement_export",
 ];
 
 /// How far an assistant may go. Writing always includes reading.

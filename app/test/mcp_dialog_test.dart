@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:a_better_taskmanager/l10n/generated/app_localizations.dart';
 import 'package:a_better_taskmanager/src/model/app_settings.dart';
 import 'package:a_better_taskmanager/src/model/mcp.dart';
 import 'package:a_better_taskmanager/src/model/monitor_controller.dart';
@@ -29,6 +30,10 @@ const _tools = [
   'storage_overview',
   'storage_folders',
   'storage_changes',
+  'measurement_start',
+  'measurement_stop',
+  'measurement_result',
+  'measurement_export',
 ];
 
 class FakeMcp implements McpSource {
@@ -94,7 +99,7 @@ void main() {
   testWidgets('one access level, saved at once', (tester) async {
     final mcp = FakeMcp();
     await openDialog(tester, mcp);
-    expect(find.text('14 of 14 allowed'), findsOneWidget);
+    expect(find.text('18 of 18 allowed'), findsOneWidget);
 
     await tester.tap(find.byKey(const Key('mcp-access-off')));
     await tester.pumpAndSettle();
@@ -138,7 +143,7 @@ void main() {
     await tester.tap(details);
     await tester.pumpAndSettle();
     expect(mcp.disabled, ['process_details']);
-    expect(find.text('13 of 14 allowed'), findsOneWidget);
+    expect(find.text('17 of 18 allowed'), findsOneWidget);
 
     await tester.tap(details);
     await tester.pumpAndSettle();
@@ -188,6 +193,17 @@ void main() {
     await tester.pump();
     expect(copied.last, 'claude mcp add glasstask -- "$path"');
     await tester.pump(const Duration(seconds: 3));
+  });
+
+  testWidgets('every command has a name and an explanation', (tester) async {
+    for (final locale in AppLocalizations.supportedLocales) {
+      final l10n = lookupAppLocalizations(locale);
+      for (final tool in _tools) {
+        final (name, hint) = mcpToolLabel(l10n, tool);
+        expect(name, isNot(tool), reason: '$locale');
+        expect(hint, isNotEmpty, reason: '$locale $tool');
+      }
+    }
   });
 
   testWidgets('says when this build has no server', (tester) async {
@@ -260,7 +276,7 @@ void main() {
       await openSettings(tester, mcp);
       final entry = find.byKey(const Key('settings-mcp'));
       await tester.ensureVisible(entry);
-      expect(find.text('Reading allowed · 13 of 14 commands'), findsOneWidget);
+      expect(find.text('Reading allowed · 17 of 18 commands'), findsOneWidget);
 
       await tester.tap(entry);
       await tester.pumpAndSettle();
