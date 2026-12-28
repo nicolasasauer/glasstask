@@ -29,6 +29,8 @@ bool FlutterWindow::OnCreate() {
   window_mode_ = std::make_unique<WindowMode>(
       flutter_controller_->engine()->messenger(), GetHandle(),
       flutter_controller_->view()->GetNativeWindow());
+  note_hotkey_ = std::make_unique<NoteHotkey>(
+      flutter_controller_->engine()->messenger(), GetHandle());
 
   flutter_controller_->engine()->SetNextFrameCallback([&]() {
     this->Show();
@@ -43,6 +45,7 @@ bool FlutterWindow::OnCreate() {
 }
 
 void FlutterWindow::OnDestroy() {
+  note_hotkey_ = nullptr;
   window_mode_ = nullptr;
   if (flutter_controller_) {
     flutter_controller_ = nullptr;
@@ -66,6 +69,10 @@ FlutterWindow::MessageHandler(HWND hwnd, UINT const message,
   }
 
   if (window_mode_ && window_mode_->HandleMessage(message, wparam)) {
+    return 0;
+  }
+
+  if (note_hotkey_ && note_hotkey_->HandleMessage(message, wparam)) {
     return 0;
   }
 

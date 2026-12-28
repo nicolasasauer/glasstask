@@ -19,6 +19,10 @@ import 'process_actions_test.dart' show FakeActions;
 class FakeWindowMode implements WindowMode {
   FakeWindowMode(this.view, {this.works = true, this.animated = false});
 
+  /// Leaves the resize back to the test: a window manager may answer first
+  /// and resize later.
+  bool lateResize = false;
+
   final TestFlutterView view;
   final bool works;
   final bool animated;
@@ -55,7 +59,7 @@ class FakeWindowMode implements WindowMode {
         miniPosition: miniRect.topLeft,
       );
     }
-    if (_full case final full?) view.physicalSize = full;
+    if (_full case final full? when !lateResize) view.physicalSize = full;
     return const WindowChange(miniPosition: Offset(1500, 30));
   }
 
@@ -185,6 +189,26 @@ void main() {
     await tester.tap(find.byKey(const Key('mini-view-enter')));
     await tester.pumpAndSettle();
     expect(mode.openedAt, const Offset(1500, 30));
+  });
+
+  testWidgets('the full view keeps its layout until the window has grown', (
+    tester,
+  ) async {
+    final mode = await show(tester);
+    mode.lateResize = true;
+    await tester.tap(find.byKey(const Key('mini-view-enter')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('mini-view-exit')));
+    await tester.pumpAndSettle();
+    // The app is back in the full view, the window still small.
+    expect(find.byKey(const Key('mini-view')), findsNothing);
+    expect(tester.takeException(), isNull);
+    expect(tester.getSize(find.byType(Scaffold).first).width, 1200);
+
+    tester.view.physicalSize = const Size(1000, 700);
+    await tester.pumpAndSettle();
+    expect(tester.takeException(), isNull);
+    expect(tester.getSize(find.byType(Scaffold).first).width, 1000);
   });
 
   testWidgets('the button\'s tooltip does not stay over the mini view', (

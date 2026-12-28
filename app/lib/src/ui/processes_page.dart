@@ -459,6 +459,10 @@ class _ProcessesPageState extends State<ProcessesPage> {
         final locale = Localizations.localeOf(context).toLanguageTag();
         final unavailable = {
           if (!processes.any((p) => p.gpuPercent != null)) ProcessColumn.gpu,
+          if (!processes.any((p) => p.gpuDedicatedBytes != null)) ...[
+            ProcessColumn.gpuMemory,
+            ProcessColumn.gpuShared,
+          ],
           if (!processes.any((p) => p.busiestThreadPercent != null))
             ProcessColumn.thread,
           if (!processes.any((p) => p.swapBytes != null)) ProcessColumn.swap,
@@ -763,6 +767,8 @@ String columnLabel(
   ProcessColumn.diskWrite => l10n.columnDiskWrite,
   ProcessColumn.swap => windows ? l10n.columnNotInRam : l10n.columnSwap,
   ProcessColumn.gpu => l10n.columnGpu,
+  ProcessColumn.gpuMemory => l10n.columnGpuMemory,
+  ProcessColumn.gpuShared => l10n.columnGpuShared,
   ProcessColumn.network => l10n.columnNetwork,
   ProcessColumn.netReceived => l10n.columnNetReceived,
   ProcessColumn.netSent => l10n.columnNetSent,
@@ -1012,6 +1018,8 @@ class _HeaderRow extends StatelessWidget {
                 ProcessColumn.thread => l10n.busiestThreadHint,
                 ProcessColumn.swap =>
                   windows ? l10n.notInRamHint : l10n.swapColumnHint,
+                ProcessColumn.gpuMemory ||
+                ProcessColumn.gpuShared => l10n.columnGpuMemoryHint,
                 ProcessColumn.network ||
                 ProcessColumn.netReceived ||
                 ProcessColumn.netSent => l10n.columnNetworkHint,
@@ -1084,6 +1092,8 @@ class _ProcessRow extends StatelessWidget {
       overflow: TextOverflow.fade,
       style: figures,
     );
+    String amount(int? bytes) =>
+        bytes == null || bytes == 0 ? '–' : formatBytes(bytes, locale);
     String rate(int bytes) =>
         bytes == 0 ? '–' : l10n.perSecond(formatBytes(bytes, locale));
 
@@ -1121,16 +1131,25 @@ class _ProcessRow extends StatelessWidget {
       ProcessColumn.disk => right(rate(r.diskBytesPerSec)),
       ProcessColumn.diskRead => right(rate(r.diskReadBytesPerSec)),
       ProcessColumn.diskWrite => right(rate(r.diskWriteBytesPerSec)),
-      ProcessColumn.swap => right(
-        r.swapBytes == null || r.swapBytes == 0
-            ? '–'
-            : formatBytes(r.swapBytes!, locale),
-      ),
+      ProcessColumn.swap => right(amount(r.swapBytes)),
       ProcessColumn.gpu => right(
         r.gpuPercent == null
             ? '–'
             : formatPercentPrecise(r.gpuPercent!, locale),
       ),
+      // Both parts at once: a program that spills over into main memory
+      // shows without the second column.
+      ProcessColumn.gpuMemory
+          when (r.gpuDedicatedBytes ?? 0) + (r.gpuSharedBytes ?? 0) > 0 =>
+        Tooltip(
+          message: l10n.gpuMemorySplit(
+            formatBytes(r.gpuDedicatedBytes ?? 0, locale),
+            formatBytes(r.gpuSharedBytes ?? 0, locale),
+          ),
+          child: right(amount(r.gpuDedicatedBytes)),
+        ),
+      ProcessColumn.gpuMemory => right(amount(r.gpuDedicatedBytes)),
+      ProcessColumn.gpuShared => right(amount(r.gpuSharedBytes)),
       ProcessColumn.network => right(rate(r.networkBytesPerSec ?? 0)),
       ProcessColumn.netReceived => right(rate(r.netReceivedBytesPerSec ?? 0)),
       ProcessColumn.netSent => right(rate(r.netSentBytesPerSec ?? 0)),

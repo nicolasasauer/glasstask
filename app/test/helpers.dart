@@ -19,6 +19,8 @@ ProcessSample process(
   int? swap,
   int? down,
   int? up,
+  int? vram,
+  int? sharedVram,
   double? thread,
 }) => ProcessSample(
   pid: pid,
@@ -34,6 +36,8 @@ ProcessSample process(
   swapBytes: swap,
   netReceivedBytesPerSec: down ?? (up == null ? null : 0),
   netSentBytesPerSec: up ?? (down == null ? null : 0),
+  gpuDedicatedBytes: vram,
+  gpuSharedBytes: sharedVram ?? (vram == null ? null : 0),
   busiestThreadPercent: thread,
 );
 
@@ -76,6 +80,11 @@ GpuSample gpu(
   int? vramTotal,
   int? sharedUsed,
   int? sharedTotal,
+  double? hotspot,
+  int? clockMhz,
+  int? memoryClockMhz,
+  double? watts,
+  bool powerOfBoard = false,
 }) => GpuSample(
   id: name,
   name: name,
@@ -87,6 +96,11 @@ GpuSample gpu(
   dedicatedTotalBytes: vramTotal,
   sharedUsedBytes: sharedUsed,
   sharedTotalBytes: sharedTotal,
+  hotspotCelsius: hotspot,
+  clockMhz: clockMhz,
+  memoryClockMhz: memoryClockMhz,
+  powerWatts: watts,
+  powerOfBoard: powerOfBoard,
 );
 
 TemperatureSample temperature(

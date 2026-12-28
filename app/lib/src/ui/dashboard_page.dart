@@ -18,6 +18,7 @@ import '../model/events.dart';
 import '../model/history.dart';
 import '../model/memory_pressure.dart';
 import '../model/monitor_controller.dart';
+import '../model/notes.dart';
 import '../model/network_traffic.dart';
 import '../model/own_process.dart';
 import '../model/own_scans.dart';
@@ -38,8 +39,10 @@ import 'disk_flow_card.dart';
 import 'app_theme.dart';
 import 'design.dart';
 import 'event_track.dart';
+import 'gpu_memory_card.dart';
 import 'live_area_chart.dart';
 import 'motion.dart';
+import 'note_dialog.dart';
 import 'network_apps.dart';
 import 'process_colors.dart';
 import 'sensors_view.dart';
@@ -147,7 +150,75 @@ class DashboardPageState extends State<DashboardPage> {
   );
 
   @override
+  void initState() {
+    super.initState();
+    widget.controller.notesRevision.addListener(_onNotes);
+  }
+
+  /// A stored span reads its notes from the history: read it again when
+  /// one was added, changed or deleted (live spans have them already).
+  void _onNotes() {
+    final key = _requested;
+    if (_stored && key != null) unawaited(_load(key));
+  }
+
+  /// The user's notes, where there is a history to keep them.
+  Notes? get _notes => switch (_history) {
+    final history? => Notes(history, controller),
+    null => null,
+  };
+
+  /// Asks for a note at the moment the view is about: the one under the
+  /// mouse, else the one picked, else where the charts are paused, else
+  /// now.
+  Future<void> addNote() async {
+    final notes = _notes;
+    final newest = controller.latest?.timestampMs;
+    if (notes == null || newest == null) return;
+    final ms = _chartPointMs.value ?? _selectedMs ?? _endMs ?? newest;
+    final choice = await showNoteDialog(context, time: _noteTime(ms));
+    if (choice case NoteSaved(:final text)) {
+      await _keepNote(() => notes.add(ms, text));
+    }
+  }
+
+  Future<void> _editNote(MonitorEvent note) async {
+    final notes = _notes;
+    if (notes == null) return;
+    final choice = await showNoteDialog(
+      context,
+      time: _noteTime(note.timestampMs),
+      text: note.text ?? '',
+    );
+    switch (choice) {
+      case NoteSaved(:final text):
+        await _keepNote(() => notes.change(note, text));
+      case NoteDeleted():
+        await _keepNote(() => notes.delete(note));
+      case null:
+    }
+  }
+
+  String _noteTime(int ms) {
+    final locale = Localizations.localeOf(context).toLanguageTag();
+    return _stored ? formatDayTime(ms, locale) : formatClockTime(ms, locale);
+  }
+
+  /// Runs [change]; says so if the history can't be written.
+  Future<void> _keepNote(Future<void> Function() change) async {
+    try {
+      await change();
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(AppLocalizations.of(context).noteFailed('$e'))),
+      );
+    }
+  }
+
+  @override
   void dispose() {
+    widget.controller.notesRevision.removeListener(_onNotes);
     _gate.dispose();
     _logFeed?.dispose();
     _chartPointMs.dispose();
@@ -639,6 +710,8 @@ class DashboardPageState extends State<DashboardPage> {
       // highlighted app.
       listenable: Listenable.merge([
         _gate,
+        // A note shows at once, not with the next redraw of the charts.
+        controller.notesRevision,
         _settings,
         controller.focusedApp,
         controller.hoveredApp,
@@ -1166,6 +1239,12 @@ class DashboardPageState extends State<DashboardPage> {
               if (isImportantEvent(e.kind)) e.timestampMs,
             ...highlighted,
           ];
+    final noteMarkers = shown == EventsShown.off
+        ? const <int>[]
+        : [
+            for (final e in events)
+              if (e.kind == EventKind.note) e.timestampMs,
+          ];
     final startLabel = live
         ? (_range.inDays >= 2
               ? l10n.daysAgo(_range.inDays)
@@ -1184,7 +1263,9 @@ class DashboardPageState extends State<DashboardPage> {
       ProcessMetric.cpu => formatPercentPrecise(v, locale),
       ProcessMetric.gpu => formatPercent(v, locale),
       ProcessMetric.memory ||
-      ProcessMetric.swap => formatBytes(v.round(), locale),
+      ProcessMetric.swap ||
+      ProcessMetric.gpuDedicated ||
+      ProcessMetric.gpuShared => formatBytes(v.round(), locale),
       ProcessMetric.disk ||
       ProcessMetric.diskRead ||
       ProcessMetric.diskWrite ||
@@ -1199,7 +1280,9 @@ class DashboardPageState extends State<DashboardPage> {
     ) => switch (metric) {
       ProcessMetric.cpu || ProcessMetric.gpu => (v) => processValue(metric, v),
       ProcessMetric.memory ||
-      ProcessMetric.swap => bytesFormatFor(values, locale),
+      ProcessMetric.swap ||
+      ProcessMetric.gpuDedicated ||
+      ProcessMetric.gpuShared => bytesFormatFor(values, locale),
       ProcessMetric.disk ||
       ProcessMetric.diskRead ||
       ProcessMetric.diskWrite ||
@@ -1549,6 +1632,7 @@ class DashboardPageState extends State<DashboardPage> {
         endLabel: endLabel,
         selectedMs: _selectedMs,
         markers: markers,
+        noteMarkers: noteMarkers,
         highlightedMarkers: highlighted,
         // The moment pointed at in another chart or held in the disk flow.
         pointedMs: _chartPointMs,
@@ -2982,6 +3066,13 @@ class DashboardPageState extends State<DashboardPage> {
           when gpus.isNotEmpty && _section == OverviewSection.gpu)
         // With the sensors of the same moment as its usage: now.
         _GpusCard(gpus: gpus, color: colors.gpu, sensors: sensors),
+      if (_section == OverviewSection.gpu &&
+          controller.processHistory.knowsGpuMemory)
+        GpuMemoryCard(
+          processes: controller.processes.value ?? const [],
+          gpus: gpus ?? const [],
+          color: colors.gpu,
+        ),
       if (_section == OverviewSection.sensors)
         SensorsCard(
           sensors: shownSensors,
@@ -3154,6 +3245,7 @@ class DashboardPageState extends State<DashboardPage> {
                   : l10n.zoomedTo(clock(endMs - rangeMs), clock(endMs)),
               onResetZoom: _resetZoom,
               onTogglePause: togglePause,
+              onAddNote: _notes == null ? null : addNote,
               pauseReminder: _pauseReminder,
               focusedApp: controller.focusedApp.value,
               focusInCharts: !stored,
@@ -3257,6 +3349,7 @@ class DashboardPageState extends State<DashboardPage> {
                     : events,
                 time: clock,
                 onShow: showEvent,
+                onEditNote: _notes == null ? null : _editNote,
                 onPoint: (ms) => setState(() => _eventPointMs = ms),
               ),
             ],
@@ -3506,6 +3599,8 @@ List<ProcessContribution> _topOf(
     ProcessMetric.gpu => p.gpu ?? 0,
     ProcessMetric.netReceived => (p.netReceived ?? 0).toDouble(),
     ProcessMetric.netSent => (p.netSent ?? 0).toDouble(),
+    ProcessMetric.gpuDedicated => (p.gpuDedicated ?? 0).toDouble(),
+    ProcessMetric.gpuShared => (p.gpuShared ?? 0).toDouble(),
     // The stored lists keep read and write only added up.
     ProcessMetric.diskRead || ProcessMetric.diskWrite => 0,
   };
@@ -3592,6 +3687,7 @@ class _TimelineBar extends StatelessWidget {
     this.heldByFlow = false,
     this.heldAt,
     required this.onTogglePause,
+    this.onAddNote,
     this.pauseReminder = 0,
     required this.slider,
     this.zoomedTo,
@@ -3633,6 +3729,9 @@ class _TimelineBar extends StatelessWidget {
   /// Since when the view holds still under the mouse.
   final String? heldAt;
   final VoidCallback onTogglePause;
+
+  /// Adds a note at the moment shown; no button without it.
+  final VoidCallback? onAddNote;
 
   /// Changes when the live button should draw attention to itself again
   /// while paused (see [PauseReminder]).
@@ -3708,6 +3807,25 @@ class _TimelineBar extends StatelessWidget {
           ),
         ),
       ),
+      if (onAddNote != null) ...[
+        const SizedBox(width: Space.sm, height: 8),
+        Tooltip(
+          message: l10n.noteAddHint,
+          child: OutlinedButton.icon(
+            key: const Key('note-add'),
+            style: OutlinedButton.styleFrom(
+              minimumSize: Size(0, ControlSize.of(context)),
+              maximumSize: Size.fromHeight(ControlSize.of(context)),
+              tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+              visualDensity: VisualDensity.standard,
+              padding: const EdgeInsets.symmetric(horizontal: Space.md),
+            ),
+            onPressed: onAddNote,
+            icon: Icon(eventIcon(EventKind.note)),
+            label: Text(l10n.noteAdd),
+          ),
+        ),
+      ],
     ];
     // One status line whose text changes, so pausing doesn't move the
     // charts below.
@@ -6396,20 +6514,18 @@ class _GpusCard extends StatelessWidget {
                   child: Text(line, style: text.bodySmall),
                 ),
               ],
-              if (cardSensors.temperatures[g.id] != null ||
-                  cardSensors.fans[g.id] != null) ...[
-                const SizedBox(height: Space.xs),
-                // About as wide as the engines above, so label and value
-                // stay in one glance on wide windows.
-                ConstrainedBox(
-                  constraints: const BoxConstraints(maxWidth: 482),
-                  child: GpuSensorRows(
-                    key: Key('gpu-sensors-${g.id}'),
-                    temperatures: cardSensors.temperatures[g.id] ?? const [],
-                    fans: cardSensors.fans[g.id] ?? const [],
-                  ),
+              const SizedBox(height: Space.xs),
+              // About as wide as the engines above, so label and value
+              // stay in one glance on wide windows.
+              ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 482),
+                child: GpuSensorRows(
+                  key: Key('gpu-sensors-${g.id}'),
+                  gpu: g,
+                  temperatures: cardSensors.temperatures[g.id] ?? const [],
+                  fans: cardSensors.fans[g.id] ?? const [],
                 ),
-              ],
+              ),
             ],
           ],
         ),
@@ -6432,6 +6548,7 @@ IconData eventIcon(EventKind kind) => switch (kind) {
   EventKind.crashReport => Icons.report_outlined,
   EventKind.bigFile => Icons.file_download_outlined,
   EventKind.cacheGrew => Icons.cached,
+  EventKind.note => Icons.flag_outlined,
 };
 
 String eventText(AppLocalizations l10n, String locale, MonitorEvent e) {
@@ -6471,6 +6588,10 @@ String eventText(AppLocalizations l10n, String locale, MonitorEvent e) {
       formatBytes(e.bytes ?? 0, locale),
       e.path ?? '?',
     ),
+    EventKind.note => switch (e.text) {
+      final text? => l10n.eventNote(text),
+      null => l10n.eventNoteUntitled,
+    },
   };
 }
 
@@ -6487,7 +6608,11 @@ class _EventsCard extends StatefulWidget {
     required this.onShow,
     required this.time,
     this.onPoint,
+    this.onEditNote,
   });
+
+  /// Changes or deletes a note; without it, notes are only shown.
+  final ValueChanged<MonitorEvent>? onEditNote;
 
   /// Called with the time of the entry under the mouse, and with `null`
   /// when it leaves, so the charts can point out its marker.
@@ -6610,6 +6735,8 @@ class _EventsCardState extends State<_EventsCard> {
                                     size: 18,
                                     color: crash
                                         ? ToneColors.of(context, Tone.critical)
+                                        : e.kind == EventKind.note
+                                        ? theme.colorScheme.primary
                                         : muted,
                                   ),
                                   const SizedBox(width: Space.md),
@@ -6629,6 +6756,18 @@ class _EventsCardState extends State<_EventsCard> {
                                       overflow: TextOverflow.ellipsis,
                                     ),
                                   ),
+                                  if ((e.kind, widget.onEditNote) case (
+                                    EventKind.note,
+                                    final edit?,
+                                  ))
+                                    IconButton(
+                                      key: Key('note-edit-${e.timestampMs}'),
+                                      tooltip: l10n.noteEditTitle,
+                                      onPressed: () => edit(e),
+                                      visualDensity: VisualDensity.compact,
+                                      iconSize: 18,
+                                      icon: const Icon(Icons.edit_outlined),
+                                    ),
                                   // Room for the scrollbar.
                                   const SizedBox(width: Space.md),
                                 ],

@@ -477,6 +477,47 @@ class MonitorController extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// Counts up whenever a note was added, changed or deleted, for views
+  /// that read the notes from the history.
+  final ValueNotifier<int> notesRevision = ValueNotifier(0);
+
+  /// Shows [notes] (kept in the history already) among the events, in
+  /// place of those with the same timestamp.
+  void putNotes(List<MonitorEvent> notes) {
+    final changed = [
+      for (final n in notes)
+        if (!_events.any(
+          (e) =>
+              e.kind == EventKind.note &&
+              e.timestampMs == n.timestampMs &&
+              e.text == n.text,
+        ))
+          n,
+    ];
+    if (changed.isEmpty) return;
+    final times = {for (final n in changed) n.timestampMs};
+    final newest = latest?.timestampMs ?? DateTime.now().millisecondsSinceEpoch;
+    final oldest = newest - retention.inMilliseconds;
+    _events = [
+      for (final e in _events)
+        if (e.kind != EventKind.note || !times.contains(e.timestampMs)) e,
+      for (final n in changed)
+        if (n.timestampMs >= oldest) n,
+    ]..sort((a, b) => a.timestampMs.compareTo(b.timestampMs));
+    notesRevision.value++;
+    notifyListeners();
+  }
+
+  /// Takes the note at [timestampMs] out of the events.
+  void removeNote(int timestampMs) {
+    _events = [
+      for (final e in _events)
+        if (e.kind != EventKind.note || e.timestampMs != timestampMs) e,
+    ];
+    notesRevision.value++;
+    notifyListeners();
+  }
+
   /// Per-core usage, smoothed over roughly 300 ms (see [_smooth]).
   List<double> get smoothedCores => _smoothedCores;
   Object? get error => _error;
@@ -737,6 +778,7 @@ class MonitorController extends ChangeNotifier {
     markedApps.dispose();
     hoveredApp.dispose();
     comparedApps.dispose();
+    notesRevision.dispose();
     super.dispose();
   }
 }

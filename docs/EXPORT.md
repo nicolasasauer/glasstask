@@ -60,6 +60,8 @@ Fractions (percentages) have at most two decimals; byte counts and rates are who
 | `not_in_ram_bytes` | Memory not in RAM: in swap (Linux, exact), or private memory outside the working set (Windows, an upper bound: paged out, compressed, or never touched); empty if unknown |
 | `started_utc` | When the process started, ISO 8601 in UTC |
 | `executable` | Full path of the program file; empty if it can't be read (other users' processes) |
+| `gpu_dedicated_bytes` | Graphics memory on the card (VRAM); empty where not reported. On Windows at most what is in use on the card, as Windows can count too much for a process |
+| `gpu_shared_bytes` | Main memory the GPU uses for the process; empty where not reported |
 | `busiest_thread_percent` | Load of the process's busiest thread in percent of **one** logical processor, 0–100. Near 100, that thread holds the program back even where `cpu_percent` is low; empty if unknown (macOS; on Linux also processes that use next to no CPU) |
 
 ### System history (`system_history`)
@@ -87,13 +89,13 @@ Values the computer doesn't provide (e.g. paging on some systems, GPU without a 
 ### Process history (`process_history`)
 
 One row per process and recorded moment. To keep the history small, GlassTask stores only the **busiest processes**
-of each moment (the top ones by CPU, memory, disk, GPU and memory not in RAM), not every process.
+of each moment (the top ones by CPU, memory, disk, GPU, graphics memory, network and memory not in RAM), not every process.
 
 | Column | Meaning |
 |---|---|
 | `time_utc` | The moment (or the start of the minute), ISO 8601 in UTC |
 | `timestamp_ms` | The same, milliseconds since 1970-01-01 UTC |
-| `minute_summary` | `true`: a one-minute summary from the downsampled history (average CPU, disk and busiest thread; highest memory, GPU and not-in-RAM); `false`: one moment |
+| `minute_summary` | `true`: a one-minute summary from the downsampled history (average CPU, disk and busiest thread; highest memory, GPU, graphics memory and not-in-RAM); `false`: one moment |
 | `pid` | Process ID |
 | `name` | Process name |
 | `cpu_percent` | Share of the whole machine's CPU capacity, 0–100 |
@@ -101,6 +103,8 @@ of each moment (the top ones by CPU, memory, disk, GPU and memory not in RAM), n
 | `disk_bytes_per_sec` | Bytes read + written per second |
 | `gpu_percent` | GPU usage, 0–100; empty where not reported |
 | `not_in_ram_bytes` | Memory not in RAM; empty if unknown |
+| `gpu_dedicated_bytes` | Graphics memory on the card (VRAM); empty where not reported. On Windows at most what is in use on the card, as Windows can count too much for a process |
+| `gpu_shared_bytes` | Main memory the GPU uses for the process; empty where not reported |
 | `busiest_thread_percent` | Load of the process's busiest thread in percent of **one** logical processor, 0–100. Near 100, that thread holds the program back even where `cpu_percent` is low; empty if unknown (macOS; on Linux also processes that use next to no CPU) |
 
 With the background service installed, the history it recorded while the app was closed is included.
@@ -145,8 +149,9 @@ One row per device and span, oldest first.
 ### Events (`events`)
 
 One row per event of the timeline: `time_utc`, `timestamp_ms`, `kind` (e.g. `cpuSpike`, `diskBusy`, `swapGrew`,
-`bigFile`), `process`, `pid`, `percent` (CPU of a spike, active time of a busy drive), `drive`, `bytes` (swap growth,
-file or folder size), `process_bytes` (the process's share of a swap growth) and `path`.
+`bigFile`, `note`), `process`, `pid`, `percent` (CPU of a spike, active time of a busy drive), `drive`, `bytes` (swap growth,
+file or folder size), `process_bytes` (the process's share of a swap growth), `path` and
+`text` (what you or an assistant wrote in a note; empty for a moment marked without text).
 
 ## Measurement of one program
 

@@ -14,6 +14,8 @@ enum ProcessSortKey {
   memory,
   disk,
   gpu,
+  gpuMemory,
+  gpuShared,
   swap,
   diskRead,
   diskWrite,
@@ -54,6 +56,8 @@ class ProcessRow {
     this.process,
     this.appExePath,
     this.gpuPercent,
+    this.gpuDedicatedBytes,
+    this.gpuSharedBytes,
     this.busiestThreadPercent,
     this.swapBytes,
     this.netReceivedBytesPerSec,
@@ -83,6 +87,11 @@ class ProcessRow {
   /// member that started first.
   final int? startTimeS;
   final double? gpuPercent;
+
+  /// Graphics memory on the card and in main memory; `null` where unknown
+  /// (see [ProcessSample.gpuDedicatedBytes]).
+  final int? gpuDedicatedBytes;
+  final int? gpuSharedBytes;
 
   /// Load of the busiest thread in percent of one core, for a group of the
   /// fullest among its members; `null` where unknown (see
@@ -217,6 +226,8 @@ ProcessRow _processRow(
   diskWriteBytesPerSec: p.diskWriteBytesPerSec,
   startTimeS: p.startTimeS,
   gpuPercent: p.gpuPercent,
+  gpuDedicatedBytes: p.gpuDedicatedBytes,
+  gpuSharedBytes: p.gpuSharedBytes,
   busiestThreadPercent: p.busiestThreadPercent,
   swapBytes: p.swapBytes,
   netReceivedBytesPerSec: p.netReceivedBytesPerSec,
@@ -244,6 +255,12 @@ Comparator<ProcessRow> _comparator(
       ProcessSortKey.memory => a.memoryBytes.compareTo(b.memoryBytes),
       ProcessSortKey.disk => a.diskBytesPerSec.compareTo(b.diskBytesPerSec),
       ProcessSortKey.gpu => (a.gpuPercent ?? -1).compareTo(b.gpuPercent ?? -1),
+      ProcessSortKey.gpuMemory => (a.gpuDedicatedBytes ?? -1).compareTo(
+        b.gpuDedicatedBytes ?? -1,
+      ),
+      ProcessSortKey.gpuShared => (a.gpuSharedBytes ?? -1).compareTo(
+        b.gpuSharedBytes ?? -1,
+      ),
       ProcessSortKey.swap => (a.swapBytes ?? -1).compareTo(b.swapBytes ?? -1),
       ProcessSortKey.diskRead => a.diskReadBytesPerSec.compareTo(
         b.diskReadBytesPerSec,
@@ -406,6 +423,8 @@ List<ProcessRow> _appRows(
       continue;
     }
     final gpus = members.map((p) => p.gpuPercent).whereType<double>();
+    final dedicated = members.map((p) => p.gpuDedicatedBytes).whereType<int>();
+    final shared = members.map((p) => p.gpuSharedBytes).whereType<int>();
     final threads = members
         .map((p) => p.busiestThreadPercent)
         .whereType<double>();
@@ -432,6 +451,12 @@ List<ProcessRow> _appRows(
         ),
         startTimeS: members.map((p) => p.startTimeS).reduce(math.min),
         gpuPercent: gpus.isEmpty ? null : gpus.fold<double>(0, (s, g) => s + g),
+        gpuDedicatedBytes: dedicated.isEmpty
+            ? null
+            : dedicated.fold<int>(0, (s, b) => s + b),
+        gpuSharedBytes: shared.isEmpty
+            ? null
+            : shared.fold<int>(0, (s, b) => s + b),
         // Threads don't add up.
         busiestThreadPercent: threads.isEmpty ? null : threads.reduce(math.max),
         swapBytes: swaps.isEmpty ? null : swaps.fold<int>(0, (s, b) => s + b),

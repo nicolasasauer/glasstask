@@ -557,6 +557,54 @@ abstract class AppLocalizations {
   /// **'GPU'**
   String get columnGpu;
 
+  /// Process list column: graphics memory on the card
+  ///
+  /// In en, this message translates to:
+  /// **'GPU memory'**
+  String get columnGpuMemory;
+
+  /// Process list column: main memory used by the GPU
+  ///
+  /// In en, this message translates to:
+  /// **'GPU shared'**
+  String get columnGpuShared;
+
+  /// Process list: tooltip of the graphics memory columns
+  ///
+  /// In en, this message translates to:
+  /// **'The program\'s graphics memory. GPU memory is on the card (VRAM); shared is main memory the GPU uses for it, which is much slower – if it grows in a game, the card is probably full.'**
+  String get columnGpuMemoryHint;
+
+  /// Process list: tooltip of a process's graphics memory
+  ///
+  /// In en, this message translates to:
+  /// **'On the card {dedicated} · Shared {shared}'**
+  String gpuMemorySplit(String dedicated, String shared);
+
+  /// Process details, comparison and GPU page: a program's graphics memory on the card
+  ///
+  /// In en, this message translates to:
+  /// **'GPU memory (VRAM)'**
+  String get gpuMemoryDedicated;
+
+  /// Process details, comparison and GPU page: main memory the GPU uses for a program
+  ///
+  /// In en, this message translates to:
+  /// **'GPU memory (shared)'**
+  String get gpuMemoryShared;
+
+  /// GPU page: title of the list of apps with the most graphics memory
+  ///
+  /// In en, this message translates to:
+  /// **'Graphics memory by app'**
+  String get gpuMemoryByApp;
+
+  /// GPU page: the list of apps is empty
+  ///
+  /// In en, this message translates to:
+  /// **'No app uses graphics memory right now.'**
+  String get gpuMemoryNone;
+
   /// No description provided for @perSecond.
   ///
   /// In en, this message translates to:
@@ -1412,7 +1460,7 @@ abstract class AppLocalizations {
   /// Dashboard: events
   ///
   /// In en, this message translates to:
-  /// **'Notable moments in the time span shown: load spikes, programs that started or ended, and background work such as virus scans or updates. They are also marked in the charts. Click one to see what was busy then.'**
+  /// **'Notable moments in the time span shown: load spikes, programs that started or ended, background work such as virus scans or updates, and your notes. They are also marked in the charts. Click one to see what was busy then.'**
   String get eventsHint;
 
   /// Dashboard: events
@@ -4130,7 +4178,7 @@ abstract class AppLocalizations {
   /// MCP dialog: why read & write can't be chosen yet
   ///
   /// In en, this message translates to:
-  /// **'Commands that change something (end, suspend, priority) come later – each one off until you turn it on, and confirmed in the app every time.'**
+  /// **'Commands that act on programs (end, suspend, priority) come later – each one off until you turn it on, and confirmed in the app every time.'**
   String get mcpWriteLater;
 
   /// MCP dialog: connect section while off
@@ -6153,6 +6201,204 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Couldn\'t be changed: {message}'**
   String autostartFailed(String message);
+
+  /// Timeline bar: button that adds a note
+  ///
+  /// In en, this message translates to:
+  /// **'Note'**
+  String get noteAdd;
+
+  /// Timeline bar: tooltip of the note button
+  ///
+  /// In en, this message translates to:
+  /// **'Note what just happened, at the moment shown or picked (N)'**
+  String get noteAddHint;
+
+  /// Note dialog title
+  ///
+  /// In en, this message translates to:
+  /// **'Add a note'**
+  String get noteAddTitle;
+
+  /// Note dialog title, and tooltip of the edit button in the event list
+  ///
+  /// In en, this message translates to:
+  /// **'Edit note'**
+  String get noteEditTitle;
+
+  /// Note dialog: the moment the note belongs to
+  ///
+  /// In en, this message translates to:
+  /// **'Set at {time}'**
+  String noteTime(String time);
+
+  /// Note dialog: text field
+  ///
+  /// In en, this message translates to:
+  /// **'What happened? (optional)'**
+  String get noteTextLabel;
+
+  /// Note dialog: example in the empty text field
+  ///
+  /// In en, this message translates to:
+  /// **'e.g. it stuttered here'**
+  String get noteTextExample;
+
+  /// Note dialog
+  ///
+  /// In en, this message translates to:
+  /// **'Save'**
+  String get noteSave;
+
+  /// Note dialog
+  ///
+  /// In en, this message translates to:
+  /// **'Delete'**
+  String get noteDelete;
+
+  /// Shown when the history can't be written
+  ///
+  /// In en, this message translates to:
+  /// **'The note could not be saved: {error}'**
+  String noteFailed(String error);
+
+  /// Event track: row of the user's notes
+  ///
+  /// In en, this message translates to:
+  /// **'Notes'**
+  String get eventKindNote;
+
+  /// A note in the event list and at its marker
+  ///
+  /// In en, this message translates to:
+  /// **'Note: {text}'**
+  String eventNote(String text);
+
+  /// A note without text
+  ///
+  /// In en, this message translates to:
+  /// **'Marked moment'**
+  String get eventNoteUntitled;
+
+  /// Settings: section of the note shortcut
+  ///
+  /// In en, this message translates to:
+  /// **'Mark a moment from any program'**
+  String get noteShortcutTitle;
+
+  /// Settings: note shortcut
+  ///
+  /// In en, this message translates to:
+  /// **'Keyboard shortcut'**
+  String get noteShortcutLabel;
+
+  /// Settings: note shortcut
+  ///
+  /// In en, this message translates to:
+  /// **'Also works in a full-screen game while GlassTask is running. A short sound confirms it; add the text later in the list of events.'**
+  String get noteShortcutHint;
+
+  /// Settings: note shortcut that could not be registered
+  ///
+  /// In en, this message translates to:
+  /// **'Another program already uses this shortcut. Choose a different one.'**
+  String get noteShortcutTaken;
+
+  /// Settings: no note shortcut
+  ///
+  /// In en, this message translates to:
+  /// **'Off'**
+  String get noteShortcutOff;
+
+  /// A key combination
+  ///
+  /// In en, this message translates to:
+  /// **'Ctrl + Shift + {key}'**
+  String keysCtrlShift(String key);
+
+  /// A key combination
+  ///
+  /// In en, this message translates to:
+  /// **'Ctrl + Alt + {key}'**
+  String keysCtrlAlt(String key);
+
+  /// The Pause key
+  ///
+  /// In en, this message translates to:
+  /// **'Pause'**
+  String get keyPause;
+
+  /// MCP dialog: what read & write allows
+  ///
+  /// In en, this message translates to:
+  /// **'Reading, and adding notes to GlassTask\'s history. No program or file is ended, changed or deleted.'**
+  String get mcpWriteHint;
+
+  /// MCP command
+  ///
+  /// In en, this message translates to:
+  /// **'Add a note'**
+  String get mcpToolAddNote;
+
+  /// MCP command
+  ///
+  /// In en, this message translates to:
+  /// **'Puts a note with a time into the history (needs “Read & write”)'**
+  String get mcpToolAddNoteHint;
+
+  /// Label: the hottest spot on a graphics chip
+  ///
+  /// In en, this message translates to:
+  /// **'Hotspot'**
+  String get gpuHotspot;
+
+  /// Tooltip of gpuHotspot
+  ///
+  /// In en, this message translates to:
+  /// **'The hottest spot on the graphics chip, usually 10–20 °C above its temperature. The card slows down when it gets too hot here.'**
+  String get gpuHotspotHint;
+
+  /// Label: a graphics chip's current clock
+  ///
+  /// In en, this message translates to:
+  /// **'Clock'**
+  String get gpuClock;
+
+  /// Tooltip of gpuClock
+  ///
+  /// In en, this message translates to:
+  /// **'How fast the graphics chip runs at this moment. It drops to 0 MHz whenever the card has nothing to do, even between two frames.'**
+  String get gpuClockHint;
+
+  /// Label: the graphics memory's current clock
+  ///
+  /// In en, this message translates to:
+  /// **'Memory clock'**
+  String get gpuMemoryClock;
+
+  /// Label: a graphics card's power draw in watts
+  ///
+  /// In en, this message translates to:
+  /// **'Power draw'**
+  String get gpuPower;
+
+  /// Tooltip of gpuPower where the whole card is measured
+  ///
+  /// In en, this message translates to:
+  /// **'What the whole graphics card draws, with memory and fans.'**
+  String get gpuPowerBoardHint;
+
+  /// Tooltip of gpuPower where only the chip is measured
+  ///
+  /// In en, this message translates to:
+  /// **'What the graphics chip draws. The whole card draws more; it doesn\'t report that.'**
+  String get gpuPowerChipHint;
+
+  /// The values a graphics card does not report, e.g. Hotspot, Clock
+  ///
+  /// In en, this message translates to:
+  /// **'Not available on this card: {list}.'**
+  String gpuNotAvailable(String list);
 }
 
 class _AppLocalizationsDelegate

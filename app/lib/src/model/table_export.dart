@@ -234,6 +234,7 @@ class ExportTable {
           e.bytes,
           e.processBytes,
           e.path,
+          e.text,
         ],
     ],
   );
@@ -343,7 +344,7 @@ const eventColumns = [
   ),
   ExportColumn(
     'kind',
-    'What happened, e.g. cpuSpike, diskBusy, swapping, swapGrew, bigFile, cacheGrew',
+    'What happened, e.g. cpuSpike, diskBusy, swapping, swapGrew, bigFile, cacheGrew, note',
   ),
   ExportColumn('process', 'The process it is about; empty if none'),
   ExportColumn('pid', 'Its process ID; empty if none'),
@@ -358,6 +359,7 @@ const eventColumns = [
   ),
   ExportColumn('process_bytes', "The process's share of a swap growth"),
   ExportColumn('path', 'The big file or the grown folder'),
+  ExportColumn('text', 'What a note says; empty for a bare mark'),
 ];
 
 /// A stored device kind (`DeviceKind` in the core) as its name in an
@@ -373,6 +375,9 @@ const eventColumns = [
   7 => ('battery_power', 'watts'),
   8 => ('network_received', 'bytes_per_sec'),
   9 => ('network_sent', 'bytes_per_sec'),
+  20 => ('gpu_hotspot', 'celsius'),
+  21 => ('gpu_clock', 'mhz'),
+  22 => ('gpu_power', 'watts'),
   _ => ('kind_$kind', ''),
 };
 

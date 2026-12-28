@@ -90,6 +90,14 @@ pub enum DeviceKind {
     NetworkReceived = 8,
     /// An adapter's sent bytes per second.
     NetworkSent = 9,
+    /// A graphics card's hottest spot, in °C; the device is the card's id
+    /// here and in the next two, the label its name.
+    GpuHotspot = 20,
+    /// A graphics card's clock, in MHz.
+    GpuClock = 21,
+    /// A graphics card's power draw, in watts (see
+    /// [`crate::GpuTelemetry::watts`]).
+    GpuPower = 22,
 }
 
 impl DeviceKind {
@@ -105,6 +113,9 @@ impl DeviceKind {
             7 => Some(Self::BatteryPower),
             8 => Some(Self::NetworkReceived),
             9 => Some(Self::NetworkSent),
+            20 => Some(Self::GpuHotspot),
+            21 => Some(Self::GpuClock),
+            22 => Some(Self::GpuPower),
             _ => None,
         }
     }
@@ -184,6 +195,10 @@ pub struct ProcessRecord {
     /// Network bytes received and sent per second; `None` where unknown.
     pub net_rx: Option<u64>,
     pub net_tx: Option<u64>,
+    /// Graphics memory in bytes, on the card and in main memory; `None`
+    /// where unknown.
+    pub gpu_dedicated: Option<u64>,
+    pub gpu_shared: Option<u64>,
     /// Load of its busiest thread, percent of one logical processor (see
     /// [`ProcessSnapshot::busiest_thread_percent`]); `None` where unknown.
     pub thread: Option<f32>,
@@ -248,6 +263,8 @@ fn totals(list: &[ProcessSnapshot]) -> ProcessRecord {
         swap: None,
         net_rx: None,
         net_tx: None,
+        gpu_dedicated: None,
+        gpu_shared: None,
         // Threads don't add up.
         thread: None,
     };
@@ -314,11 +331,32 @@ fn device_values(s: &SystemSnapshot) -> Vec<DeviceValue> {
                 value,
             });
         }
+        gpu_values(g, &mut out);
     }
     if let Some(sensors) = &s.sensors {
         sensor_values(sensors, &mut out);
     }
     out
+}
+
+/// What a graphics card reports about itself beyond its temperature and
+/// fan, which are among the sensors; nothing for what it doesn't report.
+fn gpu_values(g: &crate::GpuSnapshot, out: &mut Vec<DeviceValue>) {
+    let t = &g.telemetry;
+    for (kind, value) in [
+        (DeviceKind::GpuHotspot, t.hotspot_celsius),
+        (DeviceKind::GpuClock, t.clock_mhz.map(|v| v as f32)),
+        (DeviceKind::GpuPower, t.watts()),
+    ] {
+        if let Some(value) = value {
+            out.push(DeviceValue {
+                kind,
+                device: g.id.clone(),
+                label: Some(g.name.clone()),
+                value,
+            });
+        }
+    }
 }
 
 /// The sensors as they are kept: one temperature per chip (its hottest
@@ -395,6 +433,9 @@ fn left_out(all: &ProcessRecord, kept: &[ProcessRecord]) -> ProcessRecord {
         swap: sub(all.swap, |p| p.swap),
         net_rx: sub(all.net_rx, |p| p.net_rx),
         net_tx: sub(all.net_tx, |p| p.net_tx),
+        // Kept per process only, not as a sum.
+        gpu_dedicated: None,
+        gpu_shared: None,
         thread: None,
     }
 }
@@ -419,6 +460,11 @@ fn busiest(list: &[ProcessSnapshot]) -> Vec<ProcessRecord> {
         &|p| f64::from(p.gpu_percent.unwrap_or(0.0)),
         TOP_GPU_PER_LIST,
     );
+    // Mostly the same programs: a game's memory stays while it is paused.
+    add_top(
+        &|p| (p.gpu_dedicated_bytes.unwrap_or(0) + p.gpu_shared_bytes.unwrap_or(0)) as f64,
+        TOP_GPU_PER_LIST,
+    );
     add_top(&|p| p.swap_bytes.unwrap_or(0) as f64, TOP_PER_LIST);
     add_top(
         &|p| {
@@ -439,6 +485,8 @@ fn busiest(list: &[ProcessSnapshot]) -> Vec<ProcessRecord> {
             swap: p.swap_bytes,
             net_rx: p.net_received_bytes_per_sec,
             net_tx: p.net_sent_bytes_per_sec,
+            gpu_dedicated: p.gpu_dedicated_bytes,
+            gpu_shared: p.gpu_shared_bytes,
             thread: p.busiest_thread_percent,
         })
         .collect()
@@ -455,6 +503,27 @@ pub struct StoredEvent {
     pub percent: Option<f32>,
     /// Further detail, e.g. the drive of a busy-drive event.
     pub detail: Option<String>,
+}
+
+/// Kind of a [`StoredEvent`] that is a note of the user's (or of an
+/// assistant), with its text in `detail` (none for a bare mark). A note is
+/// named by its time: no two notes share a millisecond.
+pub const NOTE_KIND: &str = "note";
+
+/// Longest text of a note, in characters.
+pub const NOTE_MAX_CHARS: usize = 300;
+
+/// A note's text as it is kept: one line, trimmed, at most
+/// [`NOTE_MAX_CHARS`] long; `None` if nothing is left.
+pub fn note_text(text: &str) -> Option<String> {
+    let line = text
+        .split(|c: char| c.is_whitespace() || c.is_control())
+        .filter(|w| !w.is_empty())
+        .collect::<Vec<_>>()
+        .join(" ");
+    let cut: String = line.chars().take(NOTE_MAX_CHARS).collect();
+    let cut = cut.trim_end();
+    (!cut.is_empty()).then(|| cut.to_owned())
 }
 
 /// System totals over a span of time: the average and the maximum (so short
@@ -516,6 +585,10 @@ pub struct StoredProcess {
     /// minute); `None` where unknown or written before they were stored.
     pub net_rx: Option<u64>,
     pub net_tx: Option<u64>,
+    /// Graphics memory in bytes, on the card and in main memory; `None`
+    /// where unknown.
+    pub gpu_dedicated: Option<u64>,
+    pub gpu_shared: Option<u64>,
     /// Load of its busiest thread, percent of one logical processor (see
     /// [`ProcessSnapshot::busiest_thread_percent`]); `None` where unknown.
     pub thread: Option<f32>,
@@ -780,10 +853,12 @@ const BUCKET_POINTS: &str = "
 /// Tables that gained columns after the first release.
 const PROCESS_TABLES: [&str; 2] = ["processes", "processes_min"];
 /// The columns they gained, in order, with their types.
-const ADDED_COLUMNS: [(&str, &str); 4] = [
+const ADDED_COLUMNS: [(&str, &str); 6] = [
     ("swap", "INTEGER"),
     ("net_rx", "INTEGER"),
     ("net_tx", "INTEGER"),
+    ("gpu_dedicated", "INTEGER"),
+    ("gpu_shared", "INTEGER"),
     ("thread", "REAL"),
 ];
 
@@ -809,6 +884,8 @@ pub struct HistoryStore {
     has_swap: bool,
     /// The process tables have the `net_rx` and `net_tx` columns.
     has_net: bool,
+    /// The process tables have the `gpu_dedicated` and `gpu_shared` columns.
+    has_gpu_memory: bool,
     /// The process tables have the `thread` column.
     has_thread: bool,
     /// The per-device tables exist (an older read-only database may lack
@@ -898,6 +975,7 @@ impl HistoryStore {
         };
         let has_swap = has_column(&conn, "processes", "swap")?;
         let has_net = has_column(&conn, "processes", "net_rx")?;
+        let has_gpu_memory = has_column(&conn, "processes", "gpu_dedicated")?;
         let has_thread = has_column(&conn, "processes", "thread")?;
         let has_table = |name: &str| -> Result<bool> {
             Ok(conn.query_row(
@@ -914,9 +992,33 @@ impl HistoryStore {
             retention: Retention::default(),
             has_swap,
             has_net,
+            has_gpu_memory,
             has_thread,
             has_devices,
             has_rest,
+        })
+    }
+
+    /// Opens an existing database to add notes to it, as the MCP server
+    /// does beside the running app: never creates, upgrades or replaces it.
+    pub fn open_for_notes(dir: &Path) -> Result<Self> {
+        let path = dir.join(DATABASE_FILE);
+        let conn = Connection::open_with_flags(
+            &path,
+            OpenFlags::SQLITE_OPEN_READ_WRITE | OpenFlags::SQLITE_OPEN_NO_MUTEX,
+        )?;
+        conn.busy_timeout(Duration::from_secs(2))?;
+        conn.query_row("SELECT COUNT(*) FROM events WHERE ts < 0", [], |_| Ok(()))?;
+        Ok(Self {
+            conn,
+            path: Some(path),
+            retention: Retention::default(),
+            has_swap: false,
+            has_net: false,
+            has_devices: false,
+            has_rest: false,
+            has_gpu_memory: false,
+            has_thread: false,
         })
     }
 
@@ -950,6 +1052,7 @@ impl HistoryStore {
             retention,
             has_swap: true,
             has_net: true,
+            has_gpu_memory: true,
             has_thread: true,
             has_devices: true,
             has_rest: true,
@@ -973,9 +1076,9 @@ impl HistoryStore {
                 "INSERT OR REPLACE INTO samples VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13)",
             )?;
             let mut process = tx.prepare_cached(
-                "INSERT INTO processes
-                 (ts, pid, name, cpu, mem, disk, gpu, swap, net_rx, net_tx, thread)
-                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11)",
+                "INSERT INTO processes (ts, pid, name, cpu, mem, disk, gpu, swap, net_rx, net_tx,
+                     gpu_dedicated, gpu_shared, thread)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13)",
             )?;
             let mut rest = tx.prepare_cached(
                 "INSERT OR REPLACE INTO process_rest (ts, cpu, mem, disk, gpu, swap, net_rx, net_tx)
@@ -1027,6 +1130,8 @@ impl HistoryStore {
                         p.swap.map(i64_of),
                         p.net_rx.map(i64_of),
                         p.net_tx.map(i64_of),
+                        p.gpu_dedicated.map(i64_of),
+                        p.gpu_shared.map(i64_of),
                         p.thread,
                     ])?;
                 }
@@ -1510,9 +1615,10 @@ impl HistoryStore {
         };
         let swap = if self.has_swap { "swap" } else { "NULL" };
         let net = self.net_columns();
+        let gpu_memory = self.gpu_memory_columns();
         let thread = self.thread_column();
         let mut stmt = self.conn.prepare_cached(&format!(
-            "SELECT pid, name, cpu, mem, disk, gpu, {swap}, {net}, {thread} FROM {table}
+            "SELECT pid, name, cpu, mem, disk, gpu, {swap}, {net}, {gpu_memory}, {thread} FROM {table}
              WHERE ts = ?1 ORDER BY cpu DESC"
         ))?;
         let rows = stmt.query_map([at], |r| {
@@ -1526,7 +1632,9 @@ impl HistoryStore {
                 swap: r.get::<_, Option<i64>>(6)?.map(u64_of),
                 net_rx: r.get::<_, Option<i64>>(7)?.map(u64_of),
                 net_tx: r.get::<_, Option<i64>>(8)?.map(u64_of),
-                thread: r.get::<_, Option<f64>>(9)?.map(|v| v as f32),
+                gpu_dedicated: r.get::<_, Option<i64>>(9)?.map(u64_of),
+                gpu_shared: r.get::<_, Option<i64>>(10)?.map(u64_of),
+                thread: r.get::<_, Option<f64>>(11)?.map(|v| v as f32),
             })
         })?;
         Ok(rows.collect::<rusqlite::Result<_>>()?)
@@ -1552,11 +1660,12 @@ impl HistoryStore {
         };
         let swap = if self.has_swap { "swap" } else { "NULL" };
         let net = self.net_columns();
+        let gpu_memory = self.gpu_memory_columns();
         let thread = self.thread_column();
         let mut out: Vec<ProcessesAt> = Vec::new();
         let mut read = |table: &str, minute: bool, lower: i64, upper: i64| -> Result<()> {
             let mut stmt = self.conn.prepare_cached(&format!(
-                "SELECT ts, pid, name, cpu, mem, disk, gpu, {swap}, {net}, {thread} FROM {table}
+                "SELECT ts, pid, name, cpu, mem, disk, gpu, {swap}, {net}, {gpu_memory}, {thread} FROM {table}
                  WHERE ts >= ?1 AND ts < ?2 ORDER BY ts, cpu DESC, pid"
             ))?;
             let mut rows = stmt.query([lower, upper])?;
@@ -1572,7 +1681,9 @@ impl HistoryStore {
                     swap: r.get::<_, Option<i64>>(7)?.map(u64_of),
                     net_rx: r.get::<_, Option<i64>>(8)?.map(u64_of),
                     net_tx: r.get::<_, Option<i64>>(9)?.map(u64_of),
-                    thread: r.get::<_, Option<f64>>(10)?.map(|v| v as f32),
+                    gpu_dedicated: r.get::<_, Option<i64>>(10)?.map(u64_of),
+                    gpu_shared: r.get::<_, Option<i64>>(11)?.map(u64_of),
+                    thread: r.get::<_, Option<f64>>(12)?.map(|v| v as f32),
                 };
                 match out.last_mut() {
                     Some(last) if last.timestamp_ms == ts => last.processes.push(process),
@@ -1592,6 +1703,16 @@ impl HistoryStore {
             read("processes", false, split, to + 1)?;
         }
         Ok(out)
+    }
+
+    /// The graphics memory columns to read: NULL in a database written
+    /// before they were stored.
+    fn gpu_memory_columns(&self) -> &'static str {
+        if self.has_gpu_memory {
+            "gpu_dedicated, gpu_shared"
+        } else {
+            "NULL, NULL"
+        }
     }
 
     /// The network columns to read: NULL in a database written before
@@ -1696,6 +1817,90 @@ impl HistoryStore {
     }
 }
 
+/// Notes (see [`NOTE_KIND`]).
+impl HistoryStore {
+    /// Adds a note at `ts_ms`, or right after the notes already there;
+    /// returns it with the time it got.
+    pub fn add_note(&mut self, ts_ms: u64, text: &str) -> Result<StoredEvent> {
+        // Immediate: the app and the MCP server may add at the same time.
+        let tx = self
+            .conn
+            .transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
+        let mut ts = i64_of(ts_ms);
+        while tx.query_row(
+            "SELECT EXISTS (SELECT 1 FROM events WHERE ts = ?1 AND kind = ?2)",
+            params![ts, NOTE_KIND],
+            |r| r.get::<_, bool>(0),
+        )? {
+            ts += 1;
+        }
+        let detail = note_text(text);
+        tx.execute(
+            "INSERT INTO events (ts, kind, detail) VALUES (?1, ?2, ?3)",
+            params![ts, NOTE_KIND, detail],
+        )?;
+        tx.commit()?;
+        Ok(StoredEvent {
+            timestamp_ms: u64_of(ts),
+            kind: NOTE_KIND.into(),
+            process: None,
+            pid: None,
+            percent: None,
+            detail,
+        })
+    }
+
+    /// Changes the text of the note at `ts_ms`; `false` if there is none.
+    pub fn set_note(&self, ts_ms: u64, text: &str) -> Result<bool> {
+        Ok(self.conn.execute(
+            "UPDATE events SET detail = ?3 WHERE ts = ?1 AND kind = ?2",
+            params![i64_of(ts_ms), NOTE_KIND, note_text(text)],
+        )? > 0)
+    }
+
+    /// Deletes the note at `ts_ms`; `false` if there is none.
+    pub fn delete_note(&self, ts_ms: u64) -> Result<bool> {
+        Ok(self.conn.execute(
+            "DELETE FROM events WHERE ts = ?1 AND kind = ?2",
+            params![i64_of(ts_ms), NOTE_KIND],
+        )? > 0)
+    }
+
+    /// Where the events end now, for [`HistoryStore::notes_since`].
+    pub fn event_mark(&self) -> Result<i64> {
+        Ok(self
+            .conn
+            .query_row("SELECT IFNULL(MAX(rowid), 0) FROM events", [], |r| r.get(0))?)
+    }
+
+    /// The notes added after `mark`, whoever added them, and the new mark.
+    /// Reads only the rows added since, so it can be asked every few
+    /// seconds.
+    pub fn notes_since(&self, mark: i64) -> Result<(Vec<StoredEvent>, i64)> {
+        let end = self.event_mark()?;
+        if end == mark {
+            return Ok((Vec::new(), mark));
+        }
+        // The history was emptied since: its rows count from the start.
+        let mark = if end < mark { 0 } else { mark };
+        let mut stmt = self.conn.prepare_cached(
+            "SELECT ts, detail FROM events
+             WHERE rowid > ?1 AND rowid <= ?2 AND kind = ?3 ORDER BY ts",
+        )?;
+        let rows = stmt.query_map(params![mark, end, NOTE_KIND], |r| {
+            Ok(StoredEvent {
+                timestamp_ms: u64_of(r.get(0)?),
+                kind: NOTE_KIND.into(),
+                process: None,
+                pid: None,
+                percent: None,
+                detail: r.get(1)?,
+            })
+        })?;
+        Ok((rows.collect::<rusqlite::Result<_>>()?, end))
+    }
+}
+
 /// Aggregates `[from, to)` into one-minute buckets, replacing buckets done
 /// before (after the clock went back, a minute is downsampled again).
 fn downsample(tx: &rusqlite::Transaction<'_>, from: i64, to: i64, bucket: i64) -> Result<()> {
@@ -1730,7 +1935,7 @@ fn downsample(tx: &rusqlite::Transaction<'_>, from: i64, to: i64, bucket: i64) -
 
     // Processes: per bucket, the average CPU, disk and busiest thread over all process lists
     // of the minute (a process missing from a list counts as idle), the
-    // highest memory and GPU; then the busiest of each kind.
+    // highest memory, GPU and graphics memory; then the busiest of each kind.
     struct Agg {
         name: String,
         cpu: f64,
@@ -1740,14 +1945,16 @@ fn downsample(tx: &rusqlite::Transaction<'_>, from: i64, to: i64, bucket: i64) -
         swap: Option<i64>,
         net_rx: Option<f64>,
         net_tx: Option<f64>,
+        gpu_dedicated: Option<i64>,
+        gpu_shared: Option<i64>,
         thread: Option<f64>,
     }
     let mut lists: HashMap<i64, std::collections::HashSet<i64>> = HashMap::new();
     let mut by_bucket: HashMap<i64, HashMap<i64, Agg>> = HashMap::new();
     {
         let mut stmt = tx.prepare(
-            "SELECT ts, pid, name, cpu, mem, disk, gpu, swap, net_rx, net_tx, thread
-             FROM processes
+            "SELECT ts, pid, name, cpu, mem, disk, gpu, swap, net_rx, net_tx,
+                    gpu_dedicated, gpu_shared, thread FROM processes
              WHERE ts >= ?1 AND ts < ?2",
         )?;
         let mut rows = stmt.query([from, to])?;
@@ -1768,6 +1975,8 @@ fn downsample(tx: &rusqlite::Transaction<'_>, from: i64, to: i64, bucket: i64) -
                     swap: None,
                     net_rx: None,
                     net_tx: None,
+                    gpu_dedicated: None,
+                    gpu_shared: None,
                     thread: None,
                 });
             a.name = r.get(2)?;
@@ -1780,6 +1989,9 @@ fn downsample(tx: &rusqlite::Transaction<'_>, from: i64, to: i64, bucket: i64) -
             if let Some(v) = r.get::<_, Option<i64>>(7)? {
                 a.swap = Some(a.swap.unwrap_or(0).max(v));
             }
+            // `None` is less than any value: the highest known one is kept.
+            a.gpu_dedicated = a.gpu_dedicated.max(r.get(10)?);
+            a.gpu_shared = a.gpu_shared.max(r.get(11)?);
             // Traffic is averaged like CPU and disk: summed here.
             if let Some(v) = r.get::<_, Option<i64>>(8)? {
                 a.net_rx = Some(a.net_rx.unwrap_or(0.0) + v as f64);
@@ -1787,7 +1999,7 @@ fn downsample(tx: &rusqlite::Transaction<'_>, from: i64, to: i64, bucket: i64) -
             if let Some(v) = r.get::<_, Option<i64>>(9)? {
                 a.net_tx = Some(a.net_tx.unwrap_or(0.0) + v as f64);
             }
-            if let Some(v) = r.get::<_, Option<f64>>(10)? {
+            if let Some(v) = r.get::<_, Option<f64>>(12)? {
                 a.thread = Some(a.thread.unwrap_or(0.0) + v);
             }
         }
@@ -1837,9 +2049,9 @@ fn downsample(tx: &rusqlite::Transaction<'_>, from: i64, to: i64, bucket: i64) -
         }
     }
     let mut insert = tx.prepare(
-        "INSERT INTO processes_min
-         (ts, pid, name, cpu, mem, disk, gpu, swap, net_rx, net_tx, thread)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11)",
+        "INSERT INTO processes_min (ts, pid, name, cpu, mem, disk, gpu, swap, net_rx, net_tx,
+             gpu_dedicated, gpu_shared, thread)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13)",
     )?;
     let mut insert_rest = tx.prepare(
         "INSERT OR REPLACE INTO process_rest_min (ts, cpu, mem, disk, gpu, swap, net_rx, net_tx)
@@ -1861,6 +2073,7 @@ fn downsample(tx: &rusqlite::Transaction<'_>, from: i64, to: i64, bucket: i64) -
         top(&|a| a.mem as f64);
         top(&|a| a.disk);
         top(&|a| a.swap.unwrap_or(0) as f64);
+        top(&|a| (a.gpu_dedicated.unwrap_or(0) + a.gpu_shared.unwrap_or(0)) as f64);
         top(&|a| a.net_rx.unwrap_or(0.0) + a.net_tx.unwrap_or(0.0));
         let mut rest = rests.remove(&b);
         for (pid, a) in &all {
@@ -1876,6 +2089,8 @@ fn downsample(tx: &rusqlite::Transaction<'_>, from: i64, to: i64, bucket: i64) -
                     a.swap,
                     a.net_rx.map(|v| (v / n).round() as i64),
                     a.net_tx.map(|v| (v / n).round() as i64),
+                    a.gpu_dedicated,
+                    a.gpu_shared,
                     a.thread.map(|v| v / n),
                 ])?;
                 continue;
@@ -1969,9 +2184,10 @@ const PROCESSES_PER_BUCKET: f64 = 45.0;
 const BYTES_PER_BUCKET_PROCESS: f64 = 60.0;
 /// Drives, adapters, GPU engine types and sensors stored one by one: a
 /// typical PC has a drive or two, an adapter or two, a few engine types,
-/// a few temperature chips, a fan or two and the CPU clock's two lines
-/// (an adapter counts twice: download and upload).
-const DEVICES: f64 = 10.0;
+/// a few temperature chips, a fan or two, the CPU clock's two lines and a
+/// graphics card's hotspot, clock and power (an adapter counts twice:
+/// download and upload).
+const DEVICES: f64 = 13.0;
 const BYTES_PER_DEVICE_VALUE: f64 = 75.0;
 const BYTES_PER_BUCKET_DEVICE: f64 = 88.0;
 
@@ -2162,6 +2378,8 @@ fn thin_processes(records: &mut [Record], step: Duration) {
                 (a, b) => a.or(b),
             };
             k.swap = k.swap.max(t.swap);
+            k.gpu_dedicated = k.gpu_dedicated.max(t.gpu_dedicated);
+            k.gpu_shared = k.gpu_shared.max(t.gpu_shared);
             k.net_rx = k.net_rx.max(t.net_rx);
             k.net_tx = k.net_tx.max(t.net_tx);
         }
@@ -2178,6 +2396,8 @@ fn thin_processes(records: &mut [Record], step: Duration) {
                             (a, b) => a.or(b),
                         };
                         k.swap = k.swap.max(p.swap);
+                        k.gpu_dedicated = k.gpu_dedicated.max(p.gpu_dedicated);
+                        k.gpu_shared = k.gpu_shared.max(p.gpu_shared);
                         k.thread = match (k.thread, p.thread) {
                             (Some(a), Some(b)) => Some(a.max(b)),
                             (a, b) => a.or(b),
@@ -2295,6 +2515,41 @@ mod tests {
         assert_eq!(series[0].points.len(), 2);
         assert_eq!(series[0].points[0].max, 45.0);
         assert!((series[0].points[1].avg - 5.0).abs() < 0.01);
+    }
+
+    #[test]
+    fn keeps_what_a_graphics_card_reports_and_nothing_else() {
+        let gpu = crate::GpuSnapshot {
+            id: "0000:03:00.0".into(),
+            name: "GPU".into(),
+            engines: Vec::new(),
+            dedicated_used: None,
+            dedicated_total: None,
+            shared_used: None,
+            shared_total: None,
+            telemetry: crate::GpuTelemetry {
+                hotspot_celsius: Some(78.0),
+                chip_watts: Some(140.0),
+                board_watts: Some(165.0),
+                ..Default::default()
+            },
+        };
+        let mut values = Vec::new();
+        gpu_values(&gpu, &mut values);
+        let kept: Vec<_> = values
+            .into_iter()
+            .map(|d| (d.kind, d.device, d.label, d.value))
+            .collect();
+        let id = || "0000:03:00.0".to_string();
+        let name = || Some("GPU".to_string());
+        // No clock line: the card doesn't report one.
+        assert_eq!(
+            kept,
+            [
+                (DeviceKind::GpuHotspot, id(), name(), 78.0),
+                (DeviceKind::GpuPower, id(), name(), 165.0),
+            ]
+        );
     }
 
     #[test]
@@ -2455,6 +2710,8 @@ mod tests {
             swap: None,
             net_rx: None,
             net_tx: None,
+            gpu_dedicated: None,
+            gpu_shared: None,
             thread: None,
         }
     }
@@ -2529,6 +2786,8 @@ mod tests {
                 swap_bytes: Some(if i == 5 { 1 << 30 } else { 0 }),
                 net_received_bytes_per_sec: None,
                 net_sent_bytes_per_sec: None,
+                gpu_dedicated_bytes: None,
+                gpu_shared_bytes: None,
                 busiest_thread_percent: None,
             })
             .collect();
@@ -2663,6 +2922,46 @@ mod tests {
     }
 
     #[test]
+    fn stores_graphics_memory_per_process_and_keeps_the_most_per_minute() {
+        let mut store = HistoryStore::open_in_memory(Retention::default()).unwrap();
+        let moment = |ts: u64, dedicated: Option<u64>, shared: u64| {
+            let mut p = proc(4, "game", 0.0);
+            p.memory = 0;
+            p.disk = 0;
+            p.gpu_dedicated = dedicated;
+            p.gpu_shared = Some(shared);
+            // Beside it, so that the two are never mixed up.
+            p.thread = Some(40.0);
+            record(ts, 5.0, vec![p, proc(1, "idle", 1.0)])
+        };
+        store
+            .record(&[
+                moment(10 * MIN, Some(5 << 30), 300),
+                moment(10 * MIN + 1000, Some(6 << 30), 200),
+                moment(10 * MIN + 2000, None, 100),
+            ])
+            .unwrap();
+        let game = |list: Vec<StoredProcess>| list.into_iter().find(|p| p.pid == 4).unwrap();
+        let first = game(store.processes_at(10 * MIN, Duration::ZERO).unwrap());
+        assert_eq!(
+            (first.gpu_dedicated, first.gpu_shared),
+            (Some(5 << 30), Some(300))
+        );
+
+        store.maintain(12 * MIN).unwrap();
+        store.conn.execute("DELETE FROM processes", []).unwrap();
+        // Kept for its graphics memory alone, with the highest values.
+        let minute = store.processes_at(10 * MIN, Duration::ZERO).unwrap();
+        assert_eq!(minute.iter().find(|p| p.pid == 1).unwrap().gpu_shared, None);
+        let minute = game(minute);
+        assert_eq!((first.thread, minute.thread), (Some(40.0), Some(40.0)));
+        assert_eq!(
+            (minute.gpu_dedicated, minute.gpu_shared),
+            (Some(6 << 30), Some(300))
+        );
+    }
+
+    #[test]
     fn adds_the_swap_column_to_an_older_database() {
         let dir = std::env::temp_dir().join(format!("tm-history-old-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
@@ -2683,6 +2982,8 @@ mod tests {
         let old = reader.processes_at(1000, Duration::ZERO).unwrap();
         assert_eq!((old[0].name.as_str(), old[0].swap), ("old", None));
         assert_eq!(old[0].net_rx, None);
+        assert_eq!(old[0].gpu_dedicated, None);
+        assert_eq!(reader.processes_between(1000, 5000).unwrap().len(), 1);
         let apps = reader
             .app_points(0, 5000, 1, &[AppMetric::NetReceived])
             .unwrap();
@@ -2858,6 +3159,8 @@ mod tests {
                         swap_bytes: None,
                         net_received_bytes_per_sec: None,
                         net_sent_bytes_per_sec: None,
+                        gpu_dedicated_bytes: None,
+                        gpu_shared_bytes: None,
                         busiest_thread_percent: None,
                     })
                     .collect(),
@@ -3159,6 +3462,75 @@ mod tests {
     }
 
     #[test]
+    fn notes_are_added_changed_and_deleted() {
+        let mut store = HistoryStore::open_in_memory(Retention::default()).unwrap();
+        let a = store.add_note(1000, "  entered the\nsnow area ").unwrap();
+        assert_eq!(a.detail.as_deref(), Some("entered the snow area"));
+        // A bare mark in the same millisecond: the next one is taken.
+        let b = store.add_note(1000, " ").unwrap();
+        assert_eq!((b.timestamp_ms, b.detail.clone()), (1001, None));
+        assert_eq!(store.events(0, 2000).unwrap(), [a, b]);
+
+        assert!(store.set_note(1001, "stutter").unwrap());
+        assert!(!store.set_note(5, "nothing there").unwrap());
+        assert!(store.delete_note(1000).unwrap());
+        assert!(!store.delete_note(1000).unwrap());
+        let left = store.events(0, 2000).unwrap();
+        assert_eq!(left.len(), 1);
+        assert_eq!(left[0].detail.as_deref(), Some("stutter"));
+    }
+
+    #[test]
+    fn changing_notes_leaves_other_events_alone() {
+        let mut store = HistoryStore::open_in_memory(Retention::default()).unwrap();
+        let spike = StoredEvent {
+            timestamp_ms: 1000,
+            kind: "cpuSpike".into(),
+            process: None,
+            pid: None,
+            percent: Some(99.0),
+            detail: None,
+        };
+        store.record_events(std::slice::from_ref(&spike)).unwrap();
+        assert!(!store.set_note(1000, "x").unwrap());
+        assert!(!store.delete_note(1000).unwrap());
+        assert_eq!(store.events(0, 2000).unwrap(), [spike]);
+    }
+
+    #[test]
+    fn a_notes_text_is_one_line_of_limited_length() {
+        assert_eq!(note_text(" \t\n"), None);
+        assert_eq!(note_text("a\u{0}b\r\nc").as_deref(), Some("a b c"));
+        let long = note_text(&"ä".repeat(NOTE_MAX_CHARS + 50)).unwrap();
+        assert_eq!(long.chars().count(), NOTE_MAX_CHARS);
+    }
+
+    /// The MCP server adds a note while the app has the history open; the
+    /// app finds it, also after the history was emptied.
+    #[test]
+    fn notes_of_another_program_are_found() {
+        let dir = tempfile::tempdir().unwrap();
+        assert!(HistoryStore::open_for_notes(dir.path()).is_err());
+        assert!(!dir.path().join(DATABASE_FILE).exists(), "never created");
+
+        let mut app = HistoryStore::open(dir.path(), Retention::default()).unwrap();
+        app.add_note(500, "before").unwrap();
+        let mark = app.event_mark().unwrap();
+        let mut other = HistoryStore::open_for_notes(dir.path()).unwrap();
+        other.add_note(1000, "from outside").unwrap();
+        let (found, mark) = app.notes_since(mark).unwrap();
+        assert_eq!(found.len(), 1);
+        assert_eq!(found[0].detail.as_deref(), Some("from outside"));
+        assert_eq!(app.notes_since(mark).unwrap(), (vec![], mark));
+
+        app.clear().unwrap();
+        other.add_note(2000, "afterwards").unwrap();
+        let (found, _) = app.notes_since(mark).unwrap();
+        assert_eq!(found.len(), 1);
+        assert_eq!(found[0].timestamp_ms, 2000);
+    }
+
+    #[test]
     fn flush_writes_what_is_buffered() {
         let dir = tempfile::tempdir().unwrap();
         let store = HistoryStore::open(dir.path(), Retention::default()).unwrap();
@@ -3267,6 +3639,8 @@ mod tests {
                                 swap: Some(u64::from(p) << 20),
                                 net_rx: None,
                                 net_tx: None,
+                                gpu_dedicated: None,
+                                gpu_shared: None,
                                 thread: None,
                             })
                             .collect()

@@ -7,6 +7,7 @@ import 'package:path_provider/path_provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'history.dart';
+import 'note_hotkey.dart' show NoteShortcut;
 import 'process_arrangement.dart';
 import 'process_columns.dart';
 import 'system_log.dart' show SystemLogFilter;
@@ -111,6 +112,7 @@ class AppSettings extends ChangeNotifier {
   static const _themeModeKey = 'themeMode';
   static const _lineStyleKey = 'chartLineStyle';
   static const _eventsShownKey = 'eventsShown';
+  static const _noteShortcutKey = 'noteShortcut';
   static const _systemLogFilterKey = 'systemLogFilter';
   static const _dailyScanKey = 'dailyStorageScan';
   static const _watchFilesKey = 'watchFiles';
@@ -237,6 +239,12 @@ class AppSettings extends ChangeNotifier {
   EventsShown get eventsShown =>
       _enum(_eventsShownKey, EventsShown.values, EventsShown.all);
   set eventsShown(EventsShown value) => _set(_eventsShownKey, value.name);
+
+  /// The key combination that marks the moment from any program (none
+  /// until the user chooses one).
+  NoteShortcut get noteShortcut =>
+      _enum(_noteShortcutKey, NoteShortcut.values, NoteShortcut.off);
+  set noteShortcut(NoteShortcut value) => _set(_noteShortcutKey, value.name);
 
   /// Which entries of the system log are listed (warnings and errors by
   /// default).

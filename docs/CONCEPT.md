@@ -245,7 +245,7 @@ down right now? Why did it stutter at 14:32?*
 | Stacked areas over time | Load per resource, one layer per app | Seeing who caused a spike |
 | Treemap | RAM share as tile size, CPU load as colour | Memory split at the chosen moment |
 | Heatmap rows | One row per app, colour intensity = load | Recurring patterns (what starts every morning at 9) |
-| Event markers | Process starts, crashes, lags as clickable points | Finding out afterwards why it stuttered |
+| Event markers | Process starts, crashes, lags as clickable points; the user's own notes as flags | Finding out afterwards why it stuttered |
 | Mirrored lines | Network: each adapter's download above the zero line, its upload below (sides swappable), in one colour per adapter (light fill to zero), the sum of the physical adapters as a faint area behind (a virtual adapter's traffic, such as WSL's, passes a physical one too or stays on the computer); optionally one chart per adapter | Seeing at a glance which adapter sends or receives, and how much |
 
 Stacked areas show the **top 5 apps per resource** by default, the rest as one grey layer "Other".
@@ -340,6 +340,7 @@ Status: based on research and experience. Every row will be confirmed with a pro
 | **Bandwidth per process** | ❌ (✅ when the app runs as admin) | ✅ (ETW) | ⚠️ own processes, TCP only | ⚠️ all processes, TCP only (eBPF planned for UDP/QUIC) |
 | GPU usage & VRAM per process | ✅ (performance counters) | ✅ | ⚠️ vendor-dependent, own processes only | ✅ vendor-dependent |
 | Temperatures, fans | ⚠️ graphics card, drives (NVMe), ACPI thermal zones; graphics card fans only¹ | ⚠️ same as without admin¹ | ✅ (hwmon, thermal zones) | ✅ |
+| Graphics card: hotspot, clocks, power draw | ✅ AMD (driver library ADLX); other cards at most the clocks | ✅ same | ✅ amdgpu (hwmon); other drivers in part | ✅ same |
 | CPU clock per core, battery (charge, power, health) | ✅ | ✅ | ✅ (cpufreq, power_supply) | ✅ |
 | End own processes / priority | ✅ | ✅ | ✅ | ✅ |
 | End other users'/elevated processes, raise priority | ❌ | ✅ | ❌ | ✅ |
@@ -355,7 +356,9 @@ as vulnerable by Microsoft Defender, and Store apps can't install drivers. Such 
 what Windows shares with every program: the graphics card's temperature and fan speed (D3DKMT adapter
 performance data, as Task Manager shows it, WDDM 2.4+ drivers), drive temperatures
 (`IOCTL_STORAGE_QUERY_PROPERTY`, temperature property; NVMe drives, SATA drives where the driver answers)
-and the ACPI thermal zones.
+and the ACPI thermal zones. An AMD card's hotspot, clocks and power draw come from the library its driver
+installs (ADLX, `amdadlx64.dll`, loaded from the system folder only). A value a card doesn't report is shown
+as not available, over MCP as `null` and in `not_available`, never as 0.
 
 **In short:** Without admin rights the task manager is already much better than the original (history,
 app grouping, charts, connections, GPU per app). The service additionally answers the deep "why" questions:
@@ -414,7 +417,7 @@ The Windows Task Manager samples every **1 s** by default ("Normal"); its fastes
 | CPU total, RAM, later disk/network totals | **100 ms (10 Hz)** | 10× faster |
 | CPU per core | 100 ms, displayed lightly smoothed | 10× faster |
 | Process list (enumeration is the expensive part) | 500 ms – 1 s | as fast as its fastest setting |
-| Temperatures, fans, CPU clock, battery | with the process list (1 s) | – |
+| Temperatures, fans, CPU clock, GPU clocks and power, battery | with the process list (1 s) | – |
 | Chart rendering | 60 fps (interpolated) | – |
 
 - **History keeps the full resolution:** 1 h at 100 ms = 36,000 points per series, trivial in RAM. The 7-day
@@ -511,6 +514,9 @@ Done:
   The storage commands read what the app and the background service stored; they never start an analysis.
   Measurements record one program at a fixed interval inside `tm-mcp`, only while one is running, with a time
   limit; a summary and an export to CSV or JSON follow (`docs/EXPORT.md`).
+- **Notes on the timeline:** the user marks a moment ("it stuttered here") with the *Note* button, the N key or, on
+  Windows, a global shortcut that also works in a full-screen game; an assistant adds one with the MCP command
+  `add_note`. Notes are events of the kind `note` in the history, drawn as flags, and can be changed and deleted.
 - **"What's going on?"** (from phase 4, needs no rights): the overview's first line is a traffic light and one
   sentence naming what slows the computer and the program behind it ("Busy: Chrome uses 62 % CPU, Disk 0 (C:) is
   100 % active"), from CPU, memory pressure, drives, GPU, network and the event markers. Scrolled back, it describes
@@ -596,7 +602,7 @@ Open, **without admin rights** (next):
 - System logs on the timeline (section 2.2.3), next steps: search and source filter, errors as event
   markers (also in the history), a row on the Capabilities page.
 - Mini overlay / tray widget.
-- MCP stage 2: commands that change something (end, suspend, priority), off by default and confirmed in the app;
+- MCP stage 2: commands that act on programs (end, suspend, priority), off by default and confirmed in the app;
   the storage history as a command.
 - Phase 4: anomalies, leak detection, rules/notifications, snapshot comparison.
 
@@ -667,6 +673,7 @@ sends licence keys (e.g. Lemon Squeezy or Paddle), and as an in-app purchase in 
 | 2026-12-09 | Name | **Afterlag** (was the working title "a-better-taskmanager"; "Better Task Manager" is another product). It says when you open the app – after the lag – and what sets it apart: looking back. In the Store, the short description carries the question "why was my PC slow?". Only names change: the Store package identity, the Android application ID, the Dart package name, the background service's name and the folders where data is kept stay as they were, so updates and existing histories keep working. Website: `afterlag.nicolas-iot.eu`, the old `taskmanager.` subdomain redirects there. |
 | 2026-12-09 | Visualisation | **Visualisation concept adopted** (section 2.6): small multiples with a focus chart, one shared timeline, fixed app colours, stacked areas (top 5 + "Other"), focus highlighting across charts. Built step by step, starting with app colours and focus. |
 | 2026-12-17 | Name | **GlassTask** replaces Afterlag. Like glass, it makes the computer transparent: you see through to the task behind every load, now and a minute ago. As with the first rename, only names change: the Store package identity, the Android application ID, the Dart package name, the background service's name and the folders where data is kept stay as they were. The program file (`glasstask.exe` / `glasstask`), release files, export files (format tag `glasstask-export`) and the MCP server key follow the new name. Website: `glasstask.nicolas-iot.eu`; `afterlag.` and `taskmanager.` redirect there. |
+| 2026-12-28 | Notes | **A note is an event in the history, and writing one over MCP needs *Read & write*.** *Read* promises that nothing changes, so `add_note` isn't part of it; it only writes to GlassTask's own history and therefore needs no confirmation in the app, unlike commands that act on programs. The global shortcut (Windows, `RegisterHotKey`: no keyboard hook, no polling) is off until the user chooses a combination, because it takes that combination from every other program. A press opens nothing over a game: it marks the moment, a short sound confirms it, and the text can be added later. |
 
 ## 8. Open questions
 
