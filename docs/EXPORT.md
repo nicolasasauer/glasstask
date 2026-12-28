@@ -118,7 +118,7 @@ span in view – the selected time range, or the part zoomed into or paused at �
 - `time_utc` (ISO 8601 in UTC, with milliseconds where samples come several times a second) and `timestamp_ms`;
 - then one column per line, the unit in its name: the chart's total (`cpu_percent`, `disk_bytes_per_sec`, …), each
   device of a chart with a line per device (`drive_active_percent [C:]`, `adapter_received_bytes_per_sec [Ethernet]`,
-  `gpu_engine_percent [<GPU> compute]`, `temperature_celsius [k10temp]`, …) and each app of a stacked chart
+  `gpu_engine_percent [<GPU> compute]`, `temperature_celsius [k10temp]`, `longest_frame_milliseconds [game.exe]`, …) and each app of a stacked chart
   (`app_cpu_percent [chrome]`, `app_memory_bytes [Code]`, … and `[other apps]` for the rest).
 
 A cell is empty where that line has no value at that moment: process lists come about once a second, the system
@@ -140,11 +140,11 @@ One row per device and span, oldest first.
 | Column | Meaning |
 |---|---|
 | `time_utc`, `timestamp_ms` | Start of the span |
-| `kind` | `drive_active`, `network` (older history: received + sent), `network_received`, `network_sent`, `gpu_engine`, `temperature`, `fan`, `cpu_clock`, `battery_charge` or `battery_power` |
-| `device` | The drive, adapter, GPU and engine, sensor chip, fan or battery |
+| `kind` | `drive_active`, `network` (older history: received + sent), `network_received`, `network_sent`, `gpu_engine`, `temperature`, `fan`, `cpu_clock`, `battery_charge`, `battery_power`, or per program (Windows) `frame_rate`, `longest_frame` and `slow_frames` (the mean of the slowest 1 % of the frames of the last minute; 1000 divided by it is the 1 % low) |
+| `device` | The drive, adapter, GPU and engine, sensor chip, fan, battery or program |
 | `label` | A drive's model or a GPU's name; empty if unknown |
 | `avg`, `max` | Average and highest value in the span, in `unit` |
-| `unit` | `percent`, `bytes_per_sec`, `celsius`, `rpm`, `mhz` or `watts` |
+| `unit` | `percent`, `bytes_per_sec`, `celsius`, `rpm`, `mhz`, `watts`, `frames_per_sec` or `milliseconds` |
 
 ### Events (`events`)
 

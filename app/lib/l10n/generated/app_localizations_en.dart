@@ -4235,4 +4235,70 @@ class AppLocalizationsEn extends AppLocalizations {
   String gpuNotAvailable(String list) {
     return 'Not available on this card: $list.';
   }
+
+  @override
+  String get framesChartTitle => 'Longest frame per app';
+
+  @override
+  String get framesChartHint =>
+      'How long the longest single picture (frame) of each second took. An even game draws a flat line; each spike is a stutter you may have noticed. 16.7 ms per frame are 60 pictures per second. Browsers and videos draw only when something changes, so their spikes can simply be pauses.';
+
+  @override
+  String get framesTitle => 'Frame rate per app';
+
+  @override
+  String get framesSpan => 'Last minute';
+
+  @override
+  String get framesNow => 'Now';
+
+  @override
+  String get framesAverage => 'Average';
+
+  @override
+  String get framesLow => '1 % low';
+
+  @override
+  String get framesLongest => 'Longest frame';
+
+  @override
+  String get framesSpanHint =>
+      'Average, 1 % low and longest frame look back on the last minute, or as long as the app has been drawing.';
+
+  @override
+  String get framesLowHint =>
+      'The frame rate of the slowest hundredth of all frames. The further it lies below the average, the more it stutters.';
+
+  @override
+  String framesFps(String value) {
+    return '$value fps';
+  }
+
+  @override
+  String framesMs(String value) {
+    return '$value ms';
+  }
+
+  @override
+  String framesTooltip(String longest, String rate) {
+    return '$longest · $rate';
+  }
+
+  @override
+  String get framesNone =>
+      'No app is drawing steadily right now. A game or a video appears here after a few seconds.';
+
+  @override
+  String get framesUnavailable =>
+      'Frame rates need administrator rights: start GlassTask as administrator, or install the background service in the settings.';
+
+  @override
+  String get capFrameRates => 'Frame rate and stutters per app';
+
+  @override
+  String get mcpToolFrameRates => 'Frame rates and stutters';
+
+  @override
+  String get mcpToolFrameRatesHint =>
+      'Frames per second, 1 % low and longest frame of games, now or over the stored time';
 }

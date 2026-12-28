@@ -6,6 +6,7 @@ import 'package:flutter/foundation.dart';
 import '../rust/api/monitor.dart';
 import 'devices.dart';
 import 'events.dart';
+import 'frames.dart';
 import 'memory_pressure.dart';
 import 'process_history.dart';
 import 'sensors.dart';
@@ -68,6 +69,10 @@ class MonitorController extends ChangeNotifier {
          window: retention,
          timestampMsOf: (p) => p.timestampMs,
        ),
+       _framePoints = TimeWindow(
+         window: retention,
+         timestampMsOf: (p) => p.timestampMs,
+       ),
        processHistory = ProcessHistory(retention: retention) {
     _subscription = samples.listen(_onSample, onError: _onError);
   }
@@ -87,6 +92,7 @@ class MonitorController extends ChangeNotifier {
   final TimeWindow<GpuPoint> _gpuPoints;
   final TimeWindow<ChartPoint> _swapPoints;
   final TimeWindow<SensorPoint> _sensorPoints;
+  final TimeWindow<FramePoint> _framePoints;
 
   /// Paging-out rate is averaged over this span to classify the pressure,
   /// so a single burst doesn't flip the state.
@@ -198,6 +204,9 @@ class MonitorController extends ChangeNotifier {
   List<GpuSample>? _latestGpus;
   List<SensorPoint> _sensors = const [];
   SensorsSample? _latestSensors;
+  List<FramePoint> _frames = const [];
+  List<ChartPoint> _frameChart = const [];
+  List<ProgramFrames>? _latestFrames;
   List<ChartPoint> _temperatureChart = const [];
   List<ChartPoint> _fanChart = const [];
   List<ChartPoint> _clockChart = const [];
@@ -310,6 +319,22 @@ class MonitorController extends ChangeNotifier {
   SensorsSample? get latestSensors => _latestSensors;
   SensorPoint? sensorsAt(int timestampMs) =>
       nearest(_sensors, timestampMs, (p) => p.timestampMs);
+
+  /// Frame rates and frame times of the programs that draw steadily, one
+  /// point per reading, this app left out. Empty where they can't be
+  /// measured.
+  List<FramePoint> get frames => _frames;
+
+  /// The latest reading of [frames], sorted by name so rows keep their
+  /// place; `null` where frame rates can't be measured.
+  List<ProgramFrames>? get latestFrames => _latestFrames;
+
+  /// The longest frame of any program, in milliseconds.
+  List<ChartPoint> get frameChart => _frameChart;
+
+  /// Each program's longest frame per reading, in milliseconds.
+  List<DeviceSeries> get frameSeries =>
+      _cached(7, _frames, () => longestFrames(_frames));
 
   /// The hottest sensor in °C, one point per reading that has one.
   List<ChartPoint> get temperatureChart => _temperatureChart;
@@ -651,6 +676,20 @@ class MonitorController extends ChangeNotifier {
         );
       }
     }
+    // Readings come with each process list; without one, they stopped.
+    if (list != null) {
+      final reading = sample.frames;
+      _latestFrames = reading == null ? null : programsOf(reading);
+      if (reading != null &&
+          (_frames.isEmpty || reading.timestampMs > _frames.last.timestampMs)) {
+        _framePoints.add(FramePoint(reading.timestampMs, _latestFrames!));
+        _frames = _framePoints.toList();
+        _frameChart = [
+          for (final p in _frames)
+            if (p.longestMs case final ms?) ChartPoint(p.timestampMs, ms),
+        ];
+      }
+    }
     _pressure = classifyMemoryPressure(
       usedBytes: sample.memoryUsedBytes,
       totalBytes: sample.memoryTotalBytes,
@@ -672,6 +711,7 @@ class MonitorController extends ChangeNotifier {
       _drivePoints,
       _gpuPoints,
       _swapPoints,
+      _framePoints,
     ]) {
       w.clear();
     }
@@ -689,6 +729,8 @@ class MonitorController extends ChangeNotifier {
     _gpuChart = const [];
     _processDisk = const [];
     _disk = const [];
+    _frames = const [];
+    _frameChart = const [];
   }
 
   void _detectEvents(SystemSample sample, List<ProcessSample> list) {

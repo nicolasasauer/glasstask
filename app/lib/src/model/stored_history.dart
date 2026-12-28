@@ -42,6 +42,11 @@ class StoredWindow {
        clock = _devices(devices, 5),
        batteryCharge = _devices(devices, 6),
        batteryPower = _devices(devices, 7),
+       longestFrames = [
+         for (final s in _devices(devices, 31))
+           DeviceSeries(s.key, s.peaks ?? s.points),
+       ],
+       frameRates = _devices(devices, 30, fold: false),
        cpu = _series(points, (p) => (p.cpuAvg, p.cpuMax)),
        memory = _series(points, (p) {
          if (p.memoryTotal <= 0) return (null, null);
@@ -178,6 +183,11 @@ class StoredWindow {
   final List<DeviceSeries> clock;
   final List<DeviceSeries> batteryCharge;
   final List<DeviceSeries> batteryPower;
+
+  /// Each program's longest frame per span in milliseconds – the longest,
+  /// not an average, or the stutters would vanish – and its frame rate.
+  final List<DeviceSeries> longestFrames;
+  final List<DeviceSeries> frameRates;
 
   static List<DeviceSeries> _devices(
     List<HistoryDeviceSeries> all,

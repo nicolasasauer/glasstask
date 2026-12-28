@@ -167,6 +167,13 @@ class Demo {
         start: -201 - i,
       ),
     _Proc(
+      9200,
+      'SnowPeak.exe',
+      r'C:\Games\SnowPeak\SnowPeak.exe',
+      parent: 3120,
+      start: -60,
+    ),
+    _Proc(
       8100,
       'robocopy.exe',
       r'C:\Windows\System32\Robocopy.exe',
@@ -179,7 +186,56 @@ class Demo {
   final _net = _Noise(12);
   final _video = _Noise(13);
 
+  /// Whether a game runs from the first minute on, with its frame rate
+  /// measured (Windows with administrator rights or the service).
+  bool frameRates = false;
+
+  /// The game's frames at second [t]: about 90 fps, uneven while the
+  /// build keeps the cores busy, with three stutters.
+  FramesSample? _frames(int t, int timestampMs) {
+    if (!frameRates) return null;
+    double longestAt(int s) => switch (s) {
+      262 => 184,
+      291 => 96,
+      418 => 231,
+      _ => 13 + _phase(s, 200, 330) * (12 + (s * 7919 % 23)) + s * 31 % 4,
+    };
+    final build = _phase(t, 200, 330);
+    var worst = 0.0;
+    for (var s = math.max(60, t - 60); s <= t; s++) {
+      worst = math.max(worst, longestAt(s));
+    }
+    final fps = 91 - build * 24 - longestAt(t) / 24;
+    return FramesSample(
+      timestampMs: timestampMs - 3500,
+      programs: [
+        if (t >= 60)
+          ProgramFrames(
+            pid: 9200,
+            name: 'SnowPeak.exe',
+            fps: fps,
+            longestMs: longestAt(t),
+            averageFps: 88.6 - build * 20,
+            low1PercentFps: 1000 / (15 + worst / 12 + build * 14),
+            spanLongestMs: worst,
+            spanS: math.min(60, t - 59).toDouble(),
+          ),
+        ProgramFrames(
+          pid: 5411,
+          name: 'firefox.exe',
+          fps: 60 - (t % 3) * 0.4,
+          longestMs: 17.2 + t * 13 % 7,
+          averageFps: 59.8,
+          low1PercentFps: 44.3,
+          spanLongestMs: 24.1,
+          spanS: 60,
+        ),
+      ],
+    );
+  }
+
   bool _alive(_Proc p, int t) => switch (p.name) {
+    'SnowPeak.exe' => frameRates && t >= 60,
     'cargo.exe' || 'rustc.exe' => t >= 200 && t <= 330,
     'robocopy.exe' => t >= 400,
     _ => true,
@@ -234,6 +290,8 @@ class Demo {
           0,
           null,
         );
+      case 'SnowPeak.exe':
+        return (9 + n * 5, 2300 * _mib, 0, 0, 72 + n * 14);
       case 'OneDrive.exe':
         return (0.2 + backup * 2, 150 * _mib, 0, 0, null);
       case 'glasstask.exe':
@@ -437,7 +495,7 @@ class Demo {
           engines: [
             GpuEngineSample(
               engine: GpuEngineType.graphics,
-              percent: 6 + net * 8,
+              percent: frameRates && t >= 60 ? 80 + net * 10 : 6 + net * 8,
             ),
             GpuEngineSample(
               engine: GpuEngineType.videoDecode,
@@ -470,6 +528,7 @@ class Demo {
       ],
       processDiskAllIo: diskAllIo,
       sensors: sensors?.call(t),
+      frames: _frames(t, timestampMs),
     );
   }
 
@@ -630,6 +689,7 @@ Future<StreamController<SystemSample>> pumpDemo(
   bool networkPerProcess = true,
   bool diskAllIo = false,
   bool game = false,
+  bool frameRates = false,
   UpdateChecker Function(AppSettings settings)? updates,
   ProcessIconSource? icons,
   WindowMode? windowMode,
@@ -650,6 +710,7 @@ Future<StreamController<SystemSample>> pumpDemo(
     ..networkPerProcess = networkPerProcess
     ..diskAllIo = diskAllIo
     ..game = game
+    ..frameRates = frameRates
     ..sensors = sensors
     ..secondGpu = secondGpu
     ..networks = networks;

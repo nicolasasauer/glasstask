@@ -12,6 +12,7 @@
 
 import 'dart:io';
 
+import 'package:a_better_taskmanager/src/model/app_settings.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/services.dart';
@@ -24,6 +25,10 @@ final _tag = Platform.environment['DESIGN_REVIEW_TAG'] ?? 'current';
 
 /// Only these screens, if set (comma-separated), to iterate faster.
 final _only = Platform.environment['DESIGN_REVIEW_ONLY']?.split(',');
+
+/// Pixels per logical pixel of the frame rate screens: 2 for pictures kept
+/// in the docs.
+final _ratio = double.parse(Platform.environment['DESIGN_REVIEW_RATIO'] ?? '1');
 
 const _widths = {
   'narrow': Size(400, 860),
@@ -38,6 +43,21 @@ Future<void> _snap(String name) => expectLater(
 
 Future<void> _go(WidgetTester tester, IconData icon) async {
   await tester.tap(find.byIcon(icon).first);
+  await tester.pumpAndSettle();
+}
+
+/// Scrolls the page down to [target], which is built only once near.
+Future<void> _scrollTo(WidgetTester tester, Finder target) async {
+  await tester.scrollUntilVisible(
+    target,
+    200,
+    scrollable: find
+        .byWidgetPredicate(
+          (w) => w is Scrollable && w.axisDirection == AxisDirection.down,
+        )
+        .first,
+  );
+  await tester.ensureVisible(target);
   await tester.pumpAndSettle();
 }
 
@@ -126,6 +146,68 @@ void main() {
           await tester.pumpAndSettle();
           await _snap('system-log/$prefix');
           await mouse.removePointer();
+          await stream.close();
+        } finally {
+          debugDefaultTargetPlatformOverride = null;
+        }
+      });
+    }
+  }
+
+  // The GPU page with a game: its stutters in the chart (one pointed at)
+  // and its frame rates; and without the rights to measure them.
+  for (final (lang, brightness, width) in [
+    ('en', Brightness.light, 'wide'),
+    ('de', Brightness.dark, 'wide'),
+    ('de', Brightness.light, 'narrow'),
+    ('en', Brightness.dark, 'narrow'),
+  ]) {
+    final prefix = '$lang-${brightness.name}-$width';
+    if (!(_only?.contains('frames') ?? true)) continue;
+    for (final game in [true, false]) {
+      testWidgets('frames $prefix ${game ? 'game' : 'no rights'}', (
+        tester,
+      ) async {
+        debugDefaultTargetPlatformOverride = TargetPlatform.windows;
+        try {
+          final stream = await pumpDemo(
+            tester,
+            brightness: brightness,
+            size:
+                (width == 'wide' ? const Size(1440, 1000) : _widths[width]!) *
+                _ratio,
+            pixelRatio: _ratio,
+            locale: Locale(lang),
+            sources: DemoSources(),
+            frameRates: game,
+            configure: (s) => s.overviewSection = OverviewSection.gpu,
+          );
+          final name = game ? 'frames' : 'frames-no-rights';
+          await _snap('$name/$prefix');
+          if (game) {
+            final chart = find.byKey(const Key('chart-frames'));
+            await _scrollTo(tester, chart);
+            final rect = tester.getRect(chart);
+            final mouse = await tester.createGesture(
+              kind: PointerDeviceKind.mouse,
+            );
+            await mouse.addPointer(location: Offset.zero);
+            // The stutter 1:02 before the end of the five minutes shown.
+            const left = 100.0, right = 25.0;
+            await mouse.moveTo(
+              Offset(
+                rect.left + left + (rect.width - left - right) * 0.779,
+                rect.center.dy,
+              ),
+            );
+            await tester.pumpAndSettle();
+            await _snap('$name-hover/$prefix');
+            await mouse.moveTo(Offset.zero);
+            await mouse.removePointer();
+          }
+          final card = find.byKey(const Key('frames'));
+          await _scrollTo(tester, card);
+          await _snap('$name-card/$prefix');
           await stream.close();
         } finally {
           debugDefaultTargetPlatformOverride = null;

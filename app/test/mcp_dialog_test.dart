@@ -22,6 +22,7 @@ const _tools = [
   'network_connections',
   'history',
   'processes_at',
+  'frame_rates',
   'events',
   'file_users',
   'startup_programs',
@@ -99,7 +100,7 @@ void main() {
   testWidgets('one access level, saved at once', (tester) async {
     final mcp = FakeMcp();
     await openDialog(tester, mcp);
-    expect(find.text('17 of 17 allowed'), findsOneWidget);
+    expect(find.text('18 of 18 allowed'), findsOneWidget);
 
     await tester.tap(find.byKey(const Key('mcp-access-off')));
     await tester.pumpAndSettle();
@@ -117,7 +118,7 @@ void main() {
     await tester.pumpAndSettle();
     expect(mcp.access, McpAccessLevel.readWrite);
     expect(mcp.saves, 3);
-    expect(find.text('18 of 18 allowed'), findsOneWidget);
+    expect(find.text('19 of 19 allowed'), findsOneWidget);
     expect(find.textContaining('adding notes'), findsOneWidget);
   });
 
@@ -145,7 +146,7 @@ void main() {
     await tester.tap(details);
     await tester.pumpAndSettle();
     expect(mcp.disabled, ['process_details']);
-    expect(find.text('16 of 17 allowed'), findsOneWidget);
+    expect(find.text('17 of 18 allowed'), findsOneWidget);
 
     await tester.tap(details);
     await tester.pumpAndSettle();
@@ -299,7 +300,7 @@ void main() {
       await openSettings(tester, mcp);
       final entry = find.byKey(const Key('settings-mcp'));
       await tester.ensureVisible(entry);
-      expect(find.text('Reading allowed · 16 of 17 commands'), findsOneWidget);
+      expect(find.text('Reading allowed · 17 of 18 commands'), findsOneWidget);
 
       await tester.tap(entry);
       await tester.pumpAndSettle();

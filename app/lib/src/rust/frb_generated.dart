@@ -2936,6 +2936,12 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  FramesSample dco_decode_box_autoadd_frames_sample(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return dco_decode_frames_sample(raw);
+  }
+
+  @protected
   PlatformInt64 dco_decode_box_autoadd_i_64(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     return dco_decode_i_64(raw);
@@ -3280,6 +3286,18 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     return FolderSizeAt(
       atMs: dco_decode_i_64(arr[0]),
       bytes: dco_decode_opt_box_autoadd_i_64(arr[1]),
+    );
+  }
+
+  @protected
+  FramesSample dco_decode_frames_sample(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    final arr = raw as List<dynamic>;
+    if (arr.length != 2)
+      throw Exception('unexpected arr length: expect 2 but see ${arr.length}');
+    return FramesSample(
+      timestampMs: dco_decode_i_64(arr[0]),
+      programs: dco_decode_list_program_frames(arr[1]),
     );
   }
 
@@ -3681,6 +3699,12 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  List<ProgramFrames> dco_decode_list_program_frames(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return (raw as List<dynamic>).map(dco_decode_program_frames).toList();
+  }
+
+  @protected
   List<RecentFileInfo> dco_decode_list_recent_file_info(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     return (raw as List<dynamic>).map(dco_decode_recent_file_info).toList();
@@ -3833,6 +3857,12 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   FolderInfo? dco_decode_opt_box_autoadd_folder_info(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     return raw == null ? null : dco_decode_box_autoadd_folder_info(raw);
+  }
+
+  @protected
+  FramesSample? dco_decode_opt_box_autoadd_frames_sample(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return raw == null ? null : dco_decode_box_autoadd_frames_sample(raw);
   }
 
   @protected
@@ -4072,6 +4102,24 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       startTimeS: dco_decode_i_64(arr[1]),
       commandLine: dco_decode_String(arr[2]),
       publisher: dco_decode_opt_String(arr[3]),
+    );
+  }
+
+  @protected
+  ProgramFrames dco_decode_program_frames(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    final arr = raw as List<dynamic>;
+    if (arr.length != 8)
+      throw Exception('unexpected arr length: expect 8 but see ${arr.length}');
+    return ProgramFrames(
+      pid: dco_decode_u_32(arr[0]),
+      name: dco_decode_String(arr[1]),
+      fps: dco_decode_f_32(arr[2]),
+      longestMs: dco_decode_opt_box_autoadd_f_32(arr[3]),
+      averageFps: dco_decode_f_32(arr[4]),
+      low1PercentFps: dco_decode_f_32(arr[5]),
+      spanLongestMs: dco_decode_f_32(arr[6]),
+      spanS: dco_decode_f_32(arr[7]),
     );
   }
 
@@ -4437,8 +4485,8 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   SystemSample dco_decode_system_sample(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     final arr = raw as List<dynamic>;
-    if (arr.length != 15)
-      throw Exception('unexpected arr length: expect 15 but see ${arr.length}');
+    if (arr.length != 16)
+      throw Exception('unexpected arr length: expect 16 but see ${arr.length}');
     return SystemSample(
       timestampMs: dco_decode_i_64(arr[0]),
       cpuTotal: dco_decode_f_32(arr[1]),
@@ -4455,6 +4503,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       gpus: dco_decode_opt_list_gpu_sample(arr[12]),
       sensors: dco_decode_opt_box_autoadd_sensors_sample(arr[13]),
       processDiskAllIo: dco_decode_bool(arr[14]),
+      frames: dco_decode_opt_box_autoadd_frames_sample(arr[15]),
     );
   }
 
@@ -4693,6 +4742,14 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   FolderInfo sse_decode_box_autoadd_folder_info(SseDeserializer deserializer) {
     // Codec=Sse (Serialization based), see doc to use other codecs
     return (sse_decode_folder_info(deserializer));
+  }
+
+  @protected
+  FramesSample sse_decode_box_autoadd_frames_sample(
+    SseDeserializer deserializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    return (sse_decode_frames_sample(deserializer));
   }
 
   @protected
@@ -5084,6 +5141,14 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     var var_atMs = sse_decode_i_64(deserializer);
     var var_bytes = sse_decode_opt_box_autoadd_i_64(deserializer);
     return FolderSizeAt(atMs: var_atMs, bytes: var_bytes);
+  }
+
+  @protected
+  FramesSample sse_decode_frames_sample(SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    var var_timestampMs = sse_decode_i_64(deserializer);
+    var var_programs = sse_decode_list_program_frames(deserializer);
+    return FramesSample(timestampMs: var_timestampMs, programs: var_programs);
   }
 
   @protected
@@ -5719,6 +5784,20 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  List<ProgramFrames> sse_decode_list_program_frames(
+    SseDeserializer deserializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+
+    var len_ = sse_decode_i_32(deserializer);
+    var ans_ = <ProgramFrames>[];
+    for (var idx_ = 0; idx_ < len_; ++idx_) {
+      ans_.add(sse_decode_program_frames(deserializer));
+    }
+    return ans_;
+  }
+
+  @protected
   List<RecentFileInfo> sse_decode_list_recent_file_info(
     SseDeserializer deserializer,
   ) {
@@ -5999,6 +6078,19 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
 
     if (sse_decode_bool(deserializer)) {
       return (sse_decode_box_autoadd_folder_info(deserializer));
+    } else {
+      return null;
+    }
+  }
+
+  @protected
+  FramesSample? sse_decode_opt_box_autoadd_frames_sample(
+    SseDeserializer deserializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+
+    if (sse_decode_bool(deserializer)) {
+      return (sse_decode_box_autoadd_frames_sample(deserializer));
     } else {
       return null;
     }
@@ -6399,6 +6491,29 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       startTimeS: var_startTimeS,
       commandLine: var_commandLine,
       publisher: var_publisher,
+    );
+  }
+
+  @protected
+  ProgramFrames sse_decode_program_frames(SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    var var_pid = sse_decode_u_32(deserializer);
+    var var_name = sse_decode_String(deserializer);
+    var var_fps = sse_decode_f_32(deserializer);
+    var var_longestMs = sse_decode_opt_box_autoadd_f_32(deserializer);
+    var var_averageFps = sse_decode_f_32(deserializer);
+    var var_low1PercentFps = sse_decode_f_32(deserializer);
+    var var_spanLongestMs = sse_decode_f_32(deserializer);
+    var var_spanS = sse_decode_f_32(deserializer);
+    return ProgramFrames(
+      pid: var_pid,
+      name: var_name,
+      fps: var_fps,
+      longestMs: var_longestMs,
+      averageFps: var_averageFps,
+      low1PercentFps: var_low1PercentFps,
+      spanLongestMs: var_spanLongestMs,
+      spanS: var_spanS,
     );
   }
 
@@ -6842,6 +6957,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     var var_gpus = sse_decode_opt_list_gpu_sample(deserializer);
     var var_sensors = sse_decode_opt_box_autoadd_sensors_sample(deserializer);
     var var_processDiskAllIo = sse_decode_bool(deserializer);
+    var var_frames = sse_decode_opt_box_autoadd_frames_sample(deserializer);
     return SystemSample(
       timestampMs: var_timestampMs,
       cpuTotal: var_cpuTotal,
@@ -6858,6 +6974,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       gpus: var_gpus,
       sensors: var_sensors,
       processDiskAllIo: var_processDiskAllIo,
+      frames: var_frames,
     );
   }
 
@@ -7113,6 +7230,15 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   ) {
     // Codec=Sse (Serialization based), see doc to use other codecs
     sse_encode_folder_info(self, serializer);
+  }
+
+  @protected
+  void sse_encode_box_autoadd_frames_sample(
+    FramesSample self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_frames_sample(self, serializer);
   }
 
   @protected
@@ -7457,6 +7583,13 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     // Codec=Sse (Serialization based), see doc to use other codecs
     sse_encode_i_64(self.atMs, serializer);
     sse_encode_opt_box_autoadd_i_64(self.bytes, serializer);
+  }
+
+  @protected
+  void sse_encode_frames_sample(FramesSample self, SseSerializer serializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_i_64(self.timestampMs, serializer);
+    sse_encode_list_program_frames(self.programs, serializer);
   }
 
   @protected
@@ -8008,6 +8141,18 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  void sse_encode_list_program_frames(
+    List<ProgramFrames> self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_i_32(self.length, serializer);
+    for (final item in self) {
+      sse_encode_program_frames(item, serializer);
+    }
+  }
+
+  @protected
   void sse_encode_list_recent_file_info(
     List<RecentFileInfo> self,
     SseSerializer serializer,
@@ -8259,6 +8404,19 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     sse_encode_bool(self != null, serializer);
     if (self != null) {
       sse_encode_box_autoadd_folder_info(self, serializer);
+    }
+  }
+
+  @protected
+  void sse_encode_opt_box_autoadd_frames_sample(
+    FramesSample? self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+
+    sse_encode_bool(self != null, serializer);
+    if (self != null) {
+      sse_encode_box_autoadd_frames_sample(self, serializer);
     }
   }
 
@@ -8615,6 +8773,19 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  void sse_encode_program_frames(ProgramFrames self, SseSerializer serializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_u_32(self.pid, serializer);
+    sse_encode_String(self.name, serializer);
+    sse_encode_f_32(self.fps, serializer);
+    sse_encode_opt_box_autoadd_f_32(self.longestMs, serializer);
+    sse_encode_f_32(self.averageFps, serializer);
+    sse_encode_f_32(self.low1PercentFps, serializer);
+    sse_encode_f_32(self.spanLongestMs, serializer);
+    sse_encode_f_32(self.spanS, serializer);
+  }
+
+  @protected
   void sse_encode_recent_file_info(
     RecentFileInfo self,
     SseSerializer serializer,
@@ -8954,6 +9125,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     sse_encode_opt_list_gpu_sample(self.gpus, serializer);
     sse_encode_opt_box_autoadd_sensors_sample(self.sensors, serializer);
     sse_encode_bool(self.processDiskAllIo, serializer);
+    sse_encode_opt_box_autoadd_frames_sample(self.frames, serializer);
   }
 
   @protected

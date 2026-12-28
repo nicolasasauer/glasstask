@@ -150,6 +150,28 @@ jobs:
           test -f "$data/history/history.sqlite3"
           $sudo "$agent" uninstall
           test ! -e "$data"
+      - name: Closing the app leaves no event session
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $release = "build/windows/x64/runner/Release"
+          # Windows lists event sessions with their owner's process ID.
+          function Sessions($id) { @(logman query -ets | Select-String "GlassTask frames \(.* $id \d+\)") }
+          function Expect($id, $count) {
+            for ($i = 0; $i -lt 30; $i++) {
+              if ((Sessions $id).Count -eq $count) { return }
+              Start-Sleep 1
+            }
+            logman query -ets
+            throw "expected $count session(s) of process $id"
+          }
+          $app = Start-Process "$release/glasstask.exe" -PassThru
+          Expect $app.Id 1
+          $app.Refresh()
+          if (-not $app.CloseMainWindow()) { throw "no window to close" }
+          if (-not $app.WaitForExit(20000)) { throw "still running" }
+          if ((Sessions $app.Id).Count -ne 0) { throw "a session is left behind" }
+          "closed in $([int]($app.ExitTime - $app.StartTime).TotalSeconds) s after its start, exit code $($app.ExitCode)"
       - name: Upload Windows build
         if: runner.os == 'Windows'
         uses: actions/upload-artifact@v4

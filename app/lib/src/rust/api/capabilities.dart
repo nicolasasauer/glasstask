@@ -58,6 +58,7 @@ enum CapabilityFeature {
   storageFast,
   fileLevelIo,
   bandwidthPerProcess,
+  frameRates,
   backgroundHistory,
   fileChangesAnytime,
   remoteAccess,

@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:io' show pid;
 
 import 'package:a_better_taskmanager/src/model/events.dart';
 import 'package:a_better_taskmanager/src/model/memory_pressure.dart';
@@ -193,6 +194,49 @@ void main() {
     expect(controller.gpuAt(1500)!.busiest!.name, 'b');
     expect(controller.latestGpus!.single.name, 'silent');
     expect(controller.samples.first.gpus, isNotNull);
+    controller.dispose();
+    await stream.close();
+  });
+
+  test('tracks the frames of each program, not its own', () async {
+    final stream = StreamController<SystemSample>();
+    final controller = MonitorController(stream.stream);
+    FramesSample frames(int t, List<ProgramFrames> programs) =>
+        FramesSample(timestampMs: t, programs: programs);
+    final first = frames(500, [
+      programFrames('video.exe', pid: 8, longest: 20),
+      programFrames('Game.exe'),
+      programFrames('Game.exe', pid: 9, longest: 200),
+      programFrames('glasstask.exe', pid: pid, longest: 900),
+    ]);
+    stream
+      ..add(sample(t: 2000, processes: [], frames: first))
+      // Between process lists there is no reading, which says nothing.
+      ..add(sample(t: 2100));
+    await pumpEventQueue();
+    expect(controller.latestFrames!.map((p) => p.pid), [7, 9, 8]);
+    // The service's reading can come twice; it counts once. A second
+    // without a finished frame leaves a gap instead of a zero.
+    stream
+      ..add(sample(t: 3000, processes: [], frames: first))
+      ..add(
+        sample(
+          t: 4000,
+          processes: [],
+          frames: frames(2500, [programFrames('Game.exe', longest: null)]),
+        ),
+      );
+    await pumpEventQueue();
+    expect(controller.frames.map((p) => p.timestampMs), [500, 2500]);
+    expect(controller.frameChart.map((p) => p.value), [200]);
+    expect(
+      {for (final s in controller.frameSeries) s.key: s.points.single.value},
+      {'Game.exe': 200, 'video.exe': 20},
+    );
+    // The service stopped: not available, rather than the last values.
+    stream.add(sample(t: 5000, processes: []));
+    await pumpEventQueue();
+    expect(controller.latestFrames, isNull);
     controller.dispose();
     await stream.close();
   });

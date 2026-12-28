@@ -98,6 +98,15 @@ pub enum DeviceKind {
     /// A graphics card's power draw, in watts (see
     /// [`crate::GpuTelemetry::watts`]).
     GpuPower = 22,
+    /// A program's frames per second (`device` is its name).
+    FrameRate = 30,
+    /// A program's longest frame, in milliseconds: the maximum over a
+    /// minute is that minute's worst stutter.
+    LongestFrame = 31,
+    /// The average of a program's slowest 1 % of frames over the minute
+    /// before, in milliseconds (1000 / its "1 % low"): stored as a time so
+    /// the maximum over a span is the worst.
+    SlowFrames = 32,
 }
 
 impl DeviceKind {
@@ -116,6 +125,9 @@ impl DeviceKind {
             20 => Some(Self::GpuHotspot),
             21 => Some(Self::GpuClock),
             22 => Some(Self::GpuPower),
+            30 => Some(Self::FrameRate),
+            31 => Some(Self::LongestFrame),
+            32 => Some(Self::SlowFrames),
             _ => None,
         }
     }
@@ -336,6 +348,9 @@ fn device_values(s: &SystemSnapshot) -> Vec<DeviceValue> {
     if let Some(sensors) = &s.sensors {
         sensor_values(sensors, &mut out);
     }
+    if let Some(frames) = &s.frames {
+        frame_values(frames, &mut out);
+    }
     out
 }
 
@@ -355,6 +370,32 @@ fn gpu_values(g: &crate::GpuSnapshot, out: &mut Vec<DeviceValue>) {
                 label: Some(g.name.clone()),
                 value,
             });
+        }
+    }
+}
+
+/// How fluently each program drew, by its name: of several processes with
+/// the same name, the one with the highest frame rate.
+fn frame_values(s: &crate::FramesSnapshot, out: &mut Vec<DeviceValue>) {
+    let mut seen = std::collections::HashSet::new();
+    for p in &s.programs {
+        if !seen.insert(p.name.to_lowercase()) {
+            continue;
+        }
+        let mut add = |kind, value| {
+            out.push(DeviceValue {
+                kind,
+                device: p.name.clone(),
+                label: None,
+                value,
+            });
+        };
+        add(DeviceKind::FrameRate, p.fps);
+        if let Some(ms) = p.longest_ms {
+            add(DeviceKind::LongestFrame, ms);
+        }
+        if p.low_1_percent_fps > 0.0 {
+            add(DeviceKind::SlowFrames, 1000.0 / p.low_1_percent_fps);
         }
     }
 }
@@ -2470,6 +2511,66 @@ mod tests {
     }
 
     #[test]
+    fn a_stutter_survives_downsampling() {
+        let game = |pid, fps, longest_ms, low| crate::ProcessFrames {
+            pid,
+            name: "game.exe".into(),
+            fps,
+            longest_ms,
+            average_fps: 90.0,
+            low_1_percent_fps: low,
+            span_longest_ms: 300.0,
+            span_s: 60.0,
+        };
+        let values = |programs| {
+            let mut out = Vec::new();
+            let reading = crate::FramesSnapshot {
+                timestamp_ms: 0,
+                programs,
+            };
+            frame_values(&reading, &mut out);
+            out
+        };
+        // A second process of the same name adds nothing; a second without
+        // a finished frame has no longest one, rather than 0 ms.
+        let two = values(vec![
+            game(1, 90.0, Some(12.0), 80.0),
+            game(2, 30.0, Some(40.0), 20.0),
+        ]);
+        assert_eq!(two.len(), 3);
+        assert_eq!(two[1].value, 12.0);
+        let frozen = values(vec![game(1, 0.0, None, 80.0)]);
+        assert!(frozen.iter().all(|v| v.kind != DeviceKind::LongestFrame));
+
+        let mut store = HistoryStore::open_in_memory(Retention {
+            full: Duration::from_secs(120),
+            downsampled: Duration::from_secs(3600),
+        })
+        .unwrap();
+        let records: Vec<_> = (0..60)
+            .map(|s| Record {
+                device_values: values(vec![if s == 30 {
+                    game(1, 60.0, Some(300.0), 20.0)
+                } else {
+                    game(1, 90.0, Some(12.0), 80.0)
+                }]),
+                ..record(s * 1000, 10.0, vec![proc(1, "a", 1.0)])
+            })
+            .collect();
+        store.record(&records).unwrap();
+        store.maintain(10 * MIN).unwrap();
+        let series = store.device_points(0, 60_000, 1).unwrap();
+        let of = |kind| {
+            let s = series.iter().find(|s| s.kind == kind).unwrap();
+            assert_eq!(s.device, "game.exe");
+            (s.points[0].avg, s.points[0].max)
+        };
+        assert!((of(DeviceKind::FrameRate).0 - 89.5).abs() < 0.01);
+        assert_eq!(of(DeviceKind::LongestFrame).1, 300.0);
+        assert_eq!(of(DeviceKind::SlowFrames).1, 50.0, "a 1 % low of 20 fps");
+    }
+
+    #[test]
     fn devices_are_kept_one_by_one_and_downsampled() {
         let mut store = HistoryStore::open_in_memory(Retention {
             full: Duration::from_secs(120),
@@ -2608,6 +2709,7 @@ mod tests {
                 on_ac_power: Some(false),
             }),
             process_disk_all_io: false,
+            frames: None,
         };
         let values: Vec<_> = Record::of(&snapshot)
             .device_values
@@ -2665,6 +2767,7 @@ mod tests {
             gpus: None,
             sensors: None,
             process_disk_all_io: false,
+            frames: None,
         };
         let record = Record::of(&snapshot);
         let total = record.devices.unwrap();
@@ -3171,6 +3274,7 @@ mod tests {
             gpus: None,
             sensors: None,
             process_disk_all_io: false,
+            frames: None,
         };
         let all_memory = (1..=80u64).sum::<u64>() * MB;
         let mut records: Vec<Record> = (0..40u64)

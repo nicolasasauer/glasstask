@@ -33,6 +33,7 @@ pub mod priority;
 mod process;
 pub mod process_details;
 pub mod process_disk;
+pub mod process_frames;
 pub mod process_net;
 mod sensors;
 mod services;
@@ -59,6 +60,7 @@ pub use history_store::{HistoryRecorder, HistoryStore, Record, Retention};
 pub use network::{network_total, NetworkReader, NetworkSnapshot};
 pub use paging::{PagingReader, PagingSnapshot};
 pub use process::ProcessSnapshot;
+pub use process_frames::{FramesSnapshot, ProcessFrames};
 pub use sensors::{
     BatteryReading, BatteryState, CpuClock, FanReading, SensorKind, SensorReader, SensorsSnapshot,
     TemperatureReading,

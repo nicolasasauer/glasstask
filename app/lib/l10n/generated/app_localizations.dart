@@ -6399,6 +6399,114 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Not available on this card: {list}.'**
   String gpuNotAvailable(String list);
+
+  /// No description provided for @framesChartTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Longest frame per app'**
+  String get framesChartTitle;
+
+  /// No description provided for @framesChartHint.
+  ///
+  /// In en, this message translates to:
+  /// **'How long the longest single picture (frame) of each second took. An even game draws a flat line; each spike is a stutter you may have noticed. 16.7 ms per frame are 60 pictures per second. Browsers and videos draw only when something changes, so their spikes can simply be pauses.'**
+  String get framesChartHint;
+
+  /// No description provided for @framesTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Frame rate per app'**
+  String get framesTitle;
+
+  /// No description provided for @framesSpan.
+  ///
+  /// In en, this message translates to:
+  /// **'Last minute'**
+  String get framesSpan;
+
+  /// No description provided for @framesNow.
+  ///
+  /// In en, this message translates to:
+  /// **'Now'**
+  String get framesNow;
+
+  /// No description provided for @framesAverage.
+  ///
+  /// In en, this message translates to:
+  /// **'Average'**
+  String get framesAverage;
+
+  /// No description provided for @framesLow.
+  ///
+  /// In en, this message translates to:
+  /// **'1 % low'**
+  String get framesLow;
+
+  /// No description provided for @framesLongest.
+  ///
+  /// In en, this message translates to:
+  /// **'Longest frame'**
+  String get framesLongest;
+
+  /// No description provided for @framesSpanHint.
+  ///
+  /// In en, this message translates to:
+  /// **'Average, 1 % low and longest frame look back on the last minute, or as long as the app has been drawing.'**
+  String get framesSpanHint;
+
+  /// No description provided for @framesLowHint.
+  ///
+  /// In en, this message translates to:
+  /// **'The frame rate of the slowest hundredth of all frames. The further it lies below the average, the more it stutters.'**
+  String get framesLowHint;
+
+  /// No description provided for @framesFps.
+  ///
+  /// In en, this message translates to:
+  /// **'{value} fps'**
+  String framesFps(String value);
+
+  /// No description provided for @framesMs.
+  ///
+  /// In en, this message translates to:
+  /// **'{value} ms'**
+  String framesMs(String value);
+
+  /// No description provided for @framesTooltip.
+  ///
+  /// In en, this message translates to:
+  /// **'{longest} · {rate}'**
+  String framesTooltip(String longest, String rate);
+
+  /// No description provided for @framesNone.
+  ///
+  /// In en, this message translates to:
+  /// **'No app is drawing steadily right now. A game or a video appears here after a few seconds.'**
+  String get framesNone;
+
+  /// No description provided for @framesUnavailable.
+  ///
+  /// In en, this message translates to:
+  /// **'Frame rates need administrator rights: start GlassTask as administrator, or install the background service in the settings.'**
+  String get framesUnavailable;
+
+  /// No description provided for @capFrameRates.
+  ///
+  /// In en, this message translates to:
+  /// **'Frame rate and stutters per app'**
+  String get capFrameRates;
+
+  /// No description provided for @mcpToolFrameRates.
+  ///
+  /// In en, this message translates to:
+  /// **'Frame rates and stutters'**
+  String get mcpToolFrameRates;
+
+  /// No description provided for @mcpToolFrameRatesHint.
+  ///
+  /// In en, this message translates to:
+  /// **'Frames per second, 1 % low and longest frame of games, now or over the stored time'**
+  String get mcpToolFrameRatesHint;
 }
 
 class _AppLocalizationsDelegate

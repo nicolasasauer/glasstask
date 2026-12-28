@@ -282,6 +282,10 @@ pub fn record(data: &Path, stop: &AtomicBool, until: Option<Duration>) -> Result
             if collector.counts_disk() {
                 share_disk(data, &snapshot);
             }
+            if let (true, Some(frames)) = (collector.measures_frames(), &snapshot.frames) {
+                // A failed write only leaves the app without frame rates.
+                let _ = tm_core::process_frames::write_live(data, frames);
+            }
             recorder.record(Record::of(&snapshot));
             if last_heartbeat.is_none_or(|t| t.elapsed() >= HEARTBEAT) {
                 status.heartbeat_ms = agent::now_ms();
@@ -309,5 +313,6 @@ pub fn record(data: &Path, stop: &AtomicBool, until: Option<Duration>) -> Result
     AgentStatus::remove(data);
     tm_core::process_net::remove_live(data);
     tm_core::process_disk::remove_live(data);
+    tm_core::process_frames::remove_live(data);
     Ok(())
 }
