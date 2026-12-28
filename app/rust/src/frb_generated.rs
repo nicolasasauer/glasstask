@@ -3413,6 +3413,8 @@ impl SseDecode for crate::api::history::HistoryProcess {
         let mut var_swap = <Option<i64>>::sse_decode(deserializer);
         let mut var_netReceived = <Option<i64>>::sse_decode(deserializer);
         let mut var_netSent = <Option<i64>>::sse_decode(deserializer);
+        let mut var_gpuDedicated = <Option<i64>>::sse_decode(deserializer);
+        let mut var_gpuShared = <Option<i64>>::sse_decode(deserializer);
         return crate::api::history::HistoryProcess {
             pid: var_pid,
             name: var_name,
@@ -3423,6 +3425,8 @@ impl SseDecode for crate::api::history::HistoryProcess {
             swap: var_swap,
             net_received: var_netReceived,
             net_sent: var_netSent,
+            gpu_dedicated: var_gpuDedicated,
+            gpu_shared: var_gpuShared,
         };
     }
 }
@@ -4550,6 +4554,8 @@ impl SseDecode for crate::api::monitor::ProcessSample {
         let mut var_swapBytes = <Option<i64>>::sse_decode(deserializer);
         let mut var_netReceivedBytesPerSec = <Option<i64>>::sse_decode(deserializer);
         let mut var_netSentBytesPerSec = <Option<i64>>::sse_decode(deserializer);
+        let mut var_gpuDedicatedBytes = <Option<i64>>::sse_decode(deserializer);
+        let mut var_gpuSharedBytes = <Option<i64>>::sse_decode(deserializer);
         return crate::api::monitor::ProcessSample {
             pid: var_pid,
             parent_pid: var_parentPid,
@@ -4564,6 +4570,8 @@ impl SseDecode for crate::api::monitor::ProcessSample {
             swap_bytes: var_swapBytes,
             net_received_bytes_per_sec: var_netReceivedBytesPerSec,
             net_sent_bytes_per_sec: var_netSentBytesPerSec,
+            gpu_dedicated_bytes: var_gpuDedicatedBytes,
+            gpu_shared_bytes: var_gpuSharedBytes,
         };
     }
 }
@@ -6474,6 +6482,8 @@ impl flutter_rust_bridge::IntoDart for crate::api::history::HistoryProcess {
             self.swap.into_into_dart().into_dart(),
             self.net_received.into_into_dart().into_dart(),
             self.net_sent.into_into_dart().into_dart(),
+            self.gpu_dedicated.into_into_dart().into_dart(),
+            self.gpu_shared.into_into_dart().into_dart(),
         ]
         .into_dart()
     }
@@ -6794,6 +6804,8 @@ impl flutter_rust_bridge::IntoDart for crate::api::monitor::ProcessSample {
             self.swap_bytes.into_into_dart().into_dart(),
             self.net_received_bytes_per_sec.into_into_dart().into_dart(),
             self.net_sent_bytes_per_sec.into_into_dart().into_dart(),
+            self.gpu_dedicated_bytes.into_into_dart().into_dart(),
+            self.gpu_shared_bytes.into_into_dart().into_dart(),
         ]
         .into_dart()
     }
@@ -8382,6 +8394,8 @@ impl SseEncode for crate::api::history::HistoryProcess {
         <Option<i64>>::sse_encode(self.swap, serializer);
         <Option<i64>>::sse_encode(self.net_received, serializer);
         <Option<i64>>::sse_encode(self.net_sent, serializer);
+        <Option<i64>>::sse_encode(self.gpu_dedicated, serializer);
+        <Option<i64>>::sse_encode(self.gpu_shared, serializer);
     }
 }
 
@@ -9277,6 +9291,8 @@ impl SseEncode for crate::api::monitor::ProcessSample {
         <Option<i64>>::sse_encode(self.swap_bytes, serializer);
         <Option<i64>>::sse_encode(self.net_received_bytes_per_sec, serializer);
         <Option<i64>>::sse_encode(self.net_sent_bytes_per_sec, serializer);
+        <Option<i64>>::sse_encode(self.gpu_dedicated_bytes, serializer);
+        <Option<i64>>::sse_encode(self.gpu_shared_bytes, serializer);
     }
 }
 

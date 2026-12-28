@@ -5,7 +5,7 @@ import 'package:flutter_test/flutter_test.dart';
 const c = ProcessColumn.values;
 
 void main() {
-  test('defaults show what the list always showed, and the network', () {
+  test('defaults show what the list always showed, network and GPU memory', () {
     expect(ColumnLayout.defaults.visible, [
       ProcessColumn.pid,
       ProcessColumn.cpu,
@@ -14,6 +14,7 @@ void main() {
       ProcessColumn.network,
       ProcessColumn.swap,
       ProcessColumn.gpu,
+      ProcessColumn.gpuMemory,
     ]);
     expect(ColumnLayout.defaults.order.toSet(), ProcessColumn.values.toSet());
     expect(ColumnLayout.defaults.isDefault, isTrue);
@@ -77,7 +78,14 @@ void main() {
       ProcessColumn.memory,
     ]);
     expect(
-      l.fitting(10000, unavailable: {ProcessColumn.gpu, ProcessColumn.network}),
+      l.fitting(
+        10000,
+        unavailable: {
+          ProcessColumn.gpu,
+          ProcessColumn.gpuMemory,
+          ProcessColumn.network,
+        },
+      ),
       [
         ProcessColumn.pid,
         ProcessColumn.cpu,

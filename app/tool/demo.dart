@@ -71,6 +71,14 @@ class _Proc {
   final noise = _Noise(0);
 }
 
+/// Graphics memory of each process, by program.
+const _vram = {
+  'dwm.exe': 420 * _mib,
+  'firefox.exe': 210 * _mib,
+  'Code.exe': 160 * _mib,
+  'explorer.exe': 60 * _mib,
+};
+
 /// The scripted machine.
 class Demo {
   /// The sensors of second t, if the demo has any.
@@ -318,6 +326,8 @@ class Demo {
           swapBytes: p.name == 'firefox.exe' ? 40 * _mib : 2 * _mib,
           netReceivedBytesPerSec: networkPerProcess ? down : null,
           netSentBytesPerSec: networkPerProcess ? up : null,
+          gpuDedicatedBytes: _vram[p.name] ?? 0,
+          gpuSharedBytes: (_vram[p.name] ?? 0) ~/ 9,
         ),
       );
     }

@@ -557,6 +557,54 @@ abstract class AppLocalizations {
   /// **'GPU'**
   String get columnGpu;
 
+  /// Process list column: graphics memory on the card
+  ///
+  /// In en, this message translates to:
+  /// **'GPU memory'**
+  String get columnGpuMemory;
+
+  /// Process list column: main memory used by the GPU
+  ///
+  /// In en, this message translates to:
+  /// **'GPU shared'**
+  String get columnGpuShared;
+
+  /// Process list: tooltip of the graphics memory columns
+  ///
+  /// In en, this message translates to:
+  /// **'The program\'s graphics memory. GPU memory is on the card (VRAM); shared is main memory the GPU uses for it, which is much slower – if it grows in a game, the card is probably full.'**
+  String get columnGpuMemoryHint;
+
+  /// Process list: tooltip of a process's graphics memory
+  ///
+  /// In en, this message translates to:
+  /// **'On the card {dedicated} · Shared {shared}'**
+  String gpuMemorySplit(String dedicated, String shared);
+
+  /// Process details, comparison and GPU page: a program's graphics memory on the card
+  ///
+  /// In en, this message translates to:
+  /// **'GPU memory (VRAM)'**
+  String get gpuMemoryDedicated;
+
+  /// Process details, comparison and GPU page: main memory the GPU uses for a program
+  ///
+  /// In en, this message translates to:
+  /// **'GPU memory (shared)'**
+  String get gpuMemoryShared;
+
+  /// GPU page: title of the list of apps with the most graphics memory
+  ///
+  /// In en, this message translates to:
+  /// **'Graphics memory by app'**
+  String get gpuMemoryByApp;
+
+  /// GPU page: the list of apps is empty
+  ///
+  /// In en, this message translates to:
+  /// **'No app uses graphics memory right now.'**
+  String get gpuMemoryNone;
+
   /// No description provided for @perSecond.
   ///
   /// In en, this message translates to:

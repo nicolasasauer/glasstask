@@ -226,6 +226,10 @@ pub struct HistoryProcess {
     /// Network bytes received and sent per second; `None` where unknown.
     pub net_received: Option<i64>,
     pub net_sent: Option<i64>,
+    /// Graphics memory in bytes, on the card and in main memory; `None`
+    /// where unknown.
+    pub gpu_dedicated: Option<i64>,
+    pub gpu_shared: Option<i64>,
 }
 
 /// System totals between `from_ms` and `to_ms` in at most `max_points` spans.
@@ -411,6 +415,8 @@ pub fn history_processes_at(
             swap: p.swap.map(i64_of),
             net_received: p.net_rx.map(i64_of),
             net_sent: p.net_tx.map(i64_of),
+            gpu_dedicated: p.gpu_dedicated.map(i64_of),
+            gpu_shared: p.gpu_shared.map(i64_of),
         })
         .collect())
 }
