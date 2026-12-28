@@ -2357,7 +2357,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get mcpReadHint =>
-      'System, processes and the history – nothing is ended, changed or deleted.';
+      'System, processes, the history and measurements – nothing is ended, changed or deleted.';
 
   @override
   String get mcpCommands => 'Commands';
@@ -2486,6 +2486,34 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String get mcpToolStorageChangesHint =>
       'Which folders grew or shrank between analyses, and larger files added lately';
+
+  @override
+  String get mcpToolMeasurementStart => 'Measurement: start';
+
+  @override
+  String get mcpToolMeasurementStartHint =>
+      'Records one program\'s CPU, memory, GPU, disk and network use every second or so, in the background';
+
+  @override
+  String get mcpToolMeasurementStop => 'Measurement: stop';
+
+  @override
+  String get mcpToolMeasurementStopHint =>
+      'Ends the measurement and sums it up: average, maximum and 95th percentile';
+
+  @override
+  String get mcpToolMeasurementResult => 'Measurement: result';
+
+  @override
+  String get mcpToolMeasurementResultHint =>
+      'The summary and the course of a measurement, also while it is running';
+
+  @override
+  String get mcpToolMeasurementExport => 'Measurement: export';
+
+  @override
+  String get mcpToolMeasurementExportHint =>
+      'Saves a measurement as a new CSV or JSON file in Documents/GlassTask';
 
   @override
   String get searchShortcut => 'Search processes';

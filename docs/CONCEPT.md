@@ -504,6 +504,8 @@ Done:
   analyses (drive fill levels and their trend, the folder tree of the last analysis to open level by level with the
   largest files, what grew between two analyses); reading and each command can be turned off in the settings.
   The storage commands read what the app and the background service stored; they never start an analysis.
+  Measurements record one program at a fixed interval inside `tm-mcp`, only while one is running, with a time
+  limit; a summary and an export to CSV or JSON follow (`docs/EXPORT.md`).
 - **"What's going on?"** (from phase 4, needs no rights): the overview's first line is a traffic light and one
   sentence naming what slows the computer and the program behind it ("Busy: Chrome uses 62 % CPU, Disk 0 (C:) is
   100 % active"), from CPU, memory pressure, drives, GPU, network and the event markers. Scrolled back, it describes

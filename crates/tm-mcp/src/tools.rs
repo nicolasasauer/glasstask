@@ -1,61 +1,128 @@
-//! The tools: what each one reads and how it answers. All of them only read.
+//! The tools: what each one reads and how it answers. All of them only
+//! read; an export of a measurement writes a new file.
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use serde_json::{json, Map, Value};
 use tm_core::actions::ProcessRef;
-use tm_core::history_store::HistoryStore;
+use tm_core::history_store::{HistoryStore, StoredEvent};
 use tm_core::mcp::McpSettings;
 use tm_core::{Collector, SystemSnapshot};
+
+use crate::measurement::{lock, Measurements, METRICS};
 
 const MIB: f64 = 1024.0 * 1024.0;
 const KIB: f64 = 1024.0;
 
-/// What the tools keep between calls: the collector, so CPU usage (a
-/// difference between two readings) is ready without waiting each time.
-pub struct Context {
+/// Reads the system for the tools and for a running measurement. They share
+/// one collector: a second one would double the work (and on Windows the two
+/// would take each other's event sessions).
+#[derive(Default)]
+pub struct Sampler {
+    /// Kept between readings, so CPU usage (a difference between two) is
+    /// ready without waiting each time.
     collector: Option<Collector>,
     last: Option<(Instant, SystemSnapshot)>,
-    agent_history: Option<PathBuf>,
+    /// How old a reading may be to be used again.
+    fresh_for: Duration,
 }
 
-impl Context {
-    pub fn new(agent_history: Option<PathBuf>) -> Self {
-        Self {
-            collector: None,
-            last: None,
-            agent_history,
-        }
-    }
+/// Shortest time CPU usage is measured over.
+const MIN_FRESH: Duration = Duration::from_millis(500);
 
-    /// A reading of the system with CPU usage over at least half a second.
-    fn snapshot(&mut self) -> Result<SystemSnapshot, String> {
-        if let Some((at, snap)) = &self.last {
-            if at.elapsed() < Duration::from_millis(500) {
-                return Ok(snap.clone());
-            }
-        }
+impl Sampler {
+    fn collector(&mut self) -> Result<&mut Collector, String> {
         if self.collector.is_none() {
             let mut c = Collector::new().map_err(|e| format!("cannot read the system: {e}"))?;
             c.set_process_interval(Duration::ZERO);
             c.use_service_network(Some(tm_core::agent::data_dir()));
             self.collector = Some(c);
         }
-        let collector = self.collector.as_mut().expect("just created");
+        Ok(self.collector.as_mut().expect("just created"))
+    }
+
+    /// A reading of the system with CPU usage over at least half a second.
+    pub fn snapshot(&mut self) -> Result<SystemSnapshot, String> {
+        if let Some((at, snap)) = &self.last {
+            if at.elapsed() < self.fresh_for.max(MIN_FRESH) {
+                return Ok(snap.clone());
+            }
+        }
         // A long pause (or none before) makes the next difference meaningless.
-        if self
+        let stale = self
             .last
             .as_ref()
-            .is_none_or(|(at, _)| at.elapsed() > Duration::from_secs(10))
-        {
+            .is_none_or(|(at, _)| at.elapsed() > Duration::from_secs(10));
+        let collector = self.collector()?;
+        if stale {
             collector.sample();
             std::thread::sleep(Duration::from_millis(700));
         }
-        let snap = collector.sample();
-        self.last = Some((Instant::now(), snap.clone()));
-        Ok(snap)
+        self.sample().cloned()
+    }
+
+    /// A reading right now, since the last one.
+    pub fn sample(&mut self) -> Result<&SystemSnapshot, String> {
+        let snap = self.collector()?.sample();
+        Ok(&self.last.insert((Instant::now(), snap)).1)
+    }
+
+    /// While a measurement reads every `interval`, the tools use its last
+    /// reading instead of splitting the measurement's own time spans; with a
+    /// long interval that would be too old for "now".
+    pub fn keep_fresh(&mut self, interval: Option<Duration>) {
+        self.fresh_for = interval
+            .filter(|i| *i <= Duration::from_secs(2))
+            .map_or(Duration::ZERO, |i| i + MIN_FRESH);
+    }
+}
+
+/// What the tools keep between calls.
+pub struct Context {
+    sampler: Arc<Mutex<Sampler>>,
+    measurements: Measurements,
+    agent_history: Option<PathBuf>,
+}
+
+impl Context {
+    pub fn new(agent_history: Option<PathBuf>, measurements: Measurements) -> Self {
+        Self {
+            sampler: Arc::default(),
+            measurements,
+            agent_history,
+        }
+    }
+
+    fn snapshot(&mut self) -> Result<SystemSnapshot, String> {
+        lock(&self.sampler).snapshot()
+    }
+
+    /// Ends a running measurement and saves it, if exports are allowed.
+    pub fn close(&mut self, settings: &McpSettings) {
+        let stores = self.histories(settings);
+        self.measurements
+            .close(settings.allows("measurement_export"), |from, to| {
+                notes(&stores, from, to)
+            });
+    }
+
+    fn measurement(
+        &mut self,
+        name: &str,
+        args: &Value,
+        settings: &McpSettings,
+    ) -> Result<Value, String> {
+        let stores = self.histories(settings);
+        let notes = |from, to| notes(&stores, from, to);
+        match name {
+            "measurement_start" => self.measurements.start(args, &self.sampler),
+            "measurement_stop" => self.measurements.stop(notes),
+            "measurement_result" => self.measurements.result(args, notes),
+            _ => self.measurements.export(args, notes),
+        }
     }
 
     /// The histories to read, the app's first: it samples more often.
@@ -88,6 +155,18 @@ impl Context {
         }
         found
     }
+}
+
+/// The notes set in the history between two moments, so a measurement shows
+/// what happened when.
+fn notes(stores: &[(&str, HistoryStore)], from: u64, to: u64) -> Vec<StoredEvent> {
+    let mut list: Vec<StoredEvent> = stores
+        .iter()
+        .flat_map(|(_, store)| store.events(from, to).unwrap_or_default())
+        .filter(|e| e.kind == "note")
+        .collect();
+    list.sort_by_key(|e| e.timestamp_ms);
+    list
 }
 
 /// The tool definitions, in the order of [`tm_core::mcp::READ_TOOLS`].
@@ -271,6 +350,59 @@ pub fn definitions() -> Vec<Value> {
                           "description": "How many recently added or changed files to list."},
             }}),
         ),
+        (
+            "measurement_start",
+            "Measurement: start",
+            "Starts measuring one program – a game, a build, an export – at a fixed interval, \
+             until measurement_stop, the time limit or a minute after the program closed. \
+             Records the program's CPU, memory, GPU, disk and network use (all its processes \
+             together) and the computer's, more finely than the history does. Returns at \
+             once; the measurement runs in the background while the assistant stays open. \
+             One at a time.",
+            json!({"type": "object", "properties": {
+                "program": {"type": "string", "description": "Name of the running program, e.g. game.exe; covers all its processes, also later ones."},
+                "pid": {"type": "integer", "minimum": 0, "description": "Instead of program: only this process."},
+                "interval_seconds": {"type": "number", "minimum": 0.5, "maximum": 60, "default": 1,
+                                     "description": "Time between two samples. Longer means less load."},
+                "max_minutes": {"type": "number", "minimum": 1, "maximum": 1440, "default": 120,
+                                "description": "Ends by itself after this time."},
+                "label": {"type": "string", "description": "What is measured, for the summary, e.g. \"snow level, high settings\"."},
+            }}),
+        ),
+        (
+            "measurement_stop",
+            "Measurement: stop",
+            "Stops the running measurement and sums it up: average, minimum, maximum (and \
+             when) and 95th percentile of every value. not_available names what this \
+             computer doesn't report – unknown, not zero. measuring_cpu_percent is the load \
+             of the measurement itself. notes are the notes the user set meanwhile.",
+            none.clone(),
+        ),
+        (
+            "measurement_result",
+            "Measurement: result",
+            "The summary of a measurement, also while it is still running, and with points \
+             its course over time (average and maximum per step).",
+            json!({"type": "object", "properties": {
+                "id": {"type": "integer", "minimum": 1, "description": "Default: the running or last measurement."},
+                "points": {"type": "integer", "minimum": 0, "maximum": 240, "default": 0,
+                           "description": "Steps of the course to return."},
+                "values": {"type": "array", "items": {"type": "string", "enum": METRICS.iter().map(|m| m.name).collect::<Vec<_>>()},
+                           "description": "Values in the points. Default: the program's CPU, memory and GPU."},
+            }}),
+        ),
+        (
+            "measurement_export",
+            "Measurement: export",
+            "Saves a measurement with every sample as a new file in the folder GlassTask in \
+             the user's documents and returns its path. csv: a table of the samples and a \
+             second file with the summary; json: both in one file. Times are local with \
+             their UTC offset.",
+            json!({"type": "object", "properties": {
+                "id": {"type": "integer", "minimum": 1, "description": "Default: the running or last measurement."},
+                "format": {"type": "string", "enum": ["csv", "json"], "default": "csv"},
+            }}),
+        ),
     ];
     defs.into_iter()
         .map(|(name, title, description, schema)| {
@@ -281,9 +413,12 @@ pub fn definitions() -> Vec<Value> {
                 "inputSchema": schema,
                 "annotations": {
                     "title": title,
-                    "readOnlyHint": true,
+                    "readOnlyHint": name != "measurement_export",
                     "destructiveHint": false,
-                    "idempotentHint": true,
+                    "idempotentHint": !matches!(
+                        name,
+                        "measurement_start" | "measurement_stop" | "measurement_export"
+                    ),
                     "openWorldHint": false,
                 },
             })
@@ -312,6 +447,9 @@ pub fn call(
         "storage_overview" => Ok(crate::storage::overview(&ctx.storage(settings))),
         "storage_folders" => crate::storage::folders(args, &ctx.storage(settings)),
         "storage_changes" => crate::storage::changes(args, &ctx.storage(settings)),
+        "measurement_start" | "measurement_stop" | "measurement_result" | "measurement_export" => {
+            ctx.measurement(name, args, settings)
+        }
         _ => Err(format!("unknown tool: {name}")),
     }
 }
@@ -975,7 +1113,7 @@ fn oldest_note(stores: &[(&str, HistoryStore)]) -> String {
 }
 
 /// Groups `chrome.exe`, `Chrome` and `chrome` together.
-fn program_key(name: &str) -> String {
+pub(crate) fn program_key(name: &str) -> String {
     let lower = name.to_lowercase();
     lower.strip_suffix(".exe").unwrap_or(&lower).to_string()
 }
@@ -1102,7 +1240,11 @@ pub(crate) fn iso(ms: u64) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use tm_core::history_store::{Retention, StoredEvent};
+    use tm_core::history_store::Retention;
+
+    fn context() -> Context {
+        Context::new(None, Measurements::new(Arc::new(|| true), None))
+    }
 
     /// An assistant (maybe steered by a web page it read) must not make
     /// this computer contact another one: on Windows, touching a network
@@ -1226,7 +1368,7 @@ mod tests {
 
     #[test]
     fn lists_this_process() {
-        let mut ctx = Context::new(None);
+        let mut ctx = context();
         let me = std::process::id();
         let r = list_processes(&json!({"sort_by": "memory", "limit": 200}), &mut ctx).unwrap();
         let all = r["processes"].as_array().unwrap();
@@ -1256,7 +1398,7 @@ mod tests {
 
     #[test]
     fn describes_this_process_and_refuses_a_missing_one() {
-        let mut ctx = Context::new(None);
+        let mut ctx = context();
         let me = std::process::id();
         let r = process_details(&json!({"pid": me}), &mut ctx).unwrap();
         assert_eq!(r["pid"], me);
@@ -1267,7 +1409,7 @@ mod tests {
 
     #[test]
     fn without_a_history_the_history_tools_explain_why() {
-        let ctx = Context::new(None);
+        let ctx = context();
         let settings = McpSettings::default();
         for f in [history, processes_at, events] {
             let e = f(&json!({"minutes_ago": 1}), &ctx, &settings).unwrap_err();
@@ -1291,7 +1433,7 @@ mod tests {
                 }])
                 .unwrap();
         }
-        let ctx = Context::new(None);
+        let ctx = context();
         let settings = McpSettings {
             history_dir: Some(dir.path().to_path_buf()),
             ..Default::default()

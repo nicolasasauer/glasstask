@@ -123,11 +123,15 @@ which the app reads. The Windows zip and the Linux archive of each release inclu
 
 An AI assistant on the same computer – Claude Desktop, Claude Code or any other
 [MCP](https://modelcontextprotocol.io) client – can ask the task manager what is going on: "Why was my PC slow ten
-minutes ago?", "What is using the network?", "Which program keeps this file open?", "What fills my drive?". The optional server `tm-mcp`
+minutes ago?", "What is using the network?", "Which program keeps this file open?", "What fills my drive?" – and measure one program: "Record
+my game while I play, then tell me what was at its limit." The optional server `tm-mcp`
 ships next to the app in the Windows zip, the Linux archive and the macOS app; the Windows app package (MSIX) has it
 as the command `tm-mcp`. It needs no administrator rights and **only reads** – system overview, processes and their details, connections, the history with its events, file
 users, startup programs, services and the storage analyses (how full each drive is, the folder tree of the last
-analysis level by level, and what grew between analyses) – and changes nothing.
+analysis level by level, and what grew between analyses) – and changes nothing. A measurement records one
+program's CPU, memory, GPU, disk and network use every second (or the interval you ask for) until it is stopped,
+and sums it up (average, maximum, 95th percentile); its export is a new CSV or JSON file in the folder *GlassTask*
+in your documents (see [docs/EXPORT.md](docs/EXPORT.md#measurement-of-one-program)).
 
 It is **off until you allow it**: in the app, *Settings → AI assistants (MCP)* sets what assistants may do – *Off*,
 *Read* or later *Read & write* (changing commands, each confirmed in the app) –, turns single commands off, and has

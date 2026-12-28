@@ -12,7 +12,8 @@ Three tables can be exported:
 | **System history** | System totals over a time range (last 15 minutes … 7 days, or everything recorded): CPU, memory, swap, paging, disk, network, GPU – each as the average and the peak of a span. | `glasstask-system-history-2026-12-10_1332-1432.csv` |
 | **Process history** | The processes stored for every recorded moment of a time range. | `glasstask-process-history-2026-12-03_1432-2026-12-10_1432.json` |
 
-File names use local time; the times *inside* the files are UTC.
+File names use local time; the times *inside* the files are UTC (a [measurement](#measurement-of-one-program) has
+local times with their offset).
 
 ## Formats
 
@@ -149,6 +150,39 @@ One row per event of the timeline: `time_utc`, `timestamp_ms`, `kind` (e.g. `cpu
 `bigFile`), `process`, `pid`, `percent` (CPU of a spike, active time of a busy drive), `drive`, `bytes` (swap growth,
 file or folder size), `process_bytes` (the process's share of a swap growth) and `path`.
 
+## Measurement of one program
+
+An AI assistant can measure one program – a game, a build – with the commands `measurement_start`,
+`measurement_stop` and `measurement_export` of the MCP server. The export goes to the folder `GlassTask` in your
+documents, always as a new file: `glasstask-measurement-game-2026-12-28_1304-1310.csv`.
+
+One row per sample (every second by default, 0.5 to 60 seconds):
+
+| Column | Meaning |
+|---|---|
+| `time` | When it was measured: **local time with its offset from UTC**, `2026-12-28T13:04:06.123+01:00` |
+| `timestamp_ms` | The same, milliseconds since 1970-01-01 UTC |
+| `elapsed_seconds` | Seconds since the measurement started |
+| `processes` | How many processes the program had; 0 while it wasn't running |
+| `cpu_percent` | CPU use of the program: share of the whole machine, 0–100 |
+| `memory_mib` | Memory of the program in RAM |
+| `gpu_percent` | GPU use of the program (its busiest engine), 0–100 |
+| `disk_read_kib_per_s`, `disk_write_kib_per_s` | What the program read and wrote (on Windows without administrator rights or the background service: all its I/O) |
+| `network_received_kib_per_s`, `network_sent_kib_per_s` | Network traffic of the program |
+| `system_cpu_percent`, `system_memory_used_mib` | CPU and memory in use on the whole computer |
+| `system_gpu_percent`, `system_video_memory_used_mib` | Use of the busiest GPU; graphics memory in use on the GPU with the most of it |
+| `system_disk_active_percent` | Active time of the busiest drive, 0–100 |
+| `system_page_out_kib_per_s` | Memory written to swap / the page file |
+| `measuring_cpu_percent` | CPU the measurement itself used |
+
+The program's values are the sum over all its processes and empty while it isn't running. A value the computer
+doesn't report is empty (`null` in JSON), never 0.
+
+The summary has the average, minimum, maximum (and when it was first reached) and 95th percentile of each value –
+the smallest measured value that at least 95 % of the samples don't exceed. With CSV it is a second file,
+`…-summary.csv`; the JSON file (`"kind": "measurement"`) has it in `summary`, with the time zone, what was
+`not_available` and the notes set in the history meanwhile.
+
 ## Implementation
 
 The tables and both formats are written by the Rust core (`crates/tm-core/src/export.rs`, with unit tests); the
@@ -157,3 +191,6 @@ column descriptions above and in the JSON `columns` come from the same place. Th
 
 The chart tables, the device history and the events are written by the app (`app/lib/src/model/table_export.dart`)
 in exactly the core's layout: same CSV rules, same JSON fields, same number format.
+
+Measurements are written by the MCP server (`crates/tm-mcp/src/measurement.rs`). What they record is the list
+`METRICS` there: a new value is one entry, and appears in the samples, the summary and both formats.
