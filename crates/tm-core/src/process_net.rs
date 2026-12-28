@@ -18,6 +18,8 @@ use std::collections::HashMap;
 use std::path::Path;
 use std::time::Instant;
 
+use crate::etw::Restarts;
+
 /// Which processes a reading covers.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum NetCoverage {
@@ -45,17 +47,21 @@ pub struct ProcessNetReader {
     source: imp::Source,
     coverage: NetCoverage,
     last: Instant,
+    restarts: Restarts,
+    counting: bool,
 }
 
 impl ProcessNetReader {
     /// Starts counting, or `None` where this platform or these rights
     /// give no traffic per process.
     pub fn new() -> Option<Self> {
-        let (source, coverage) = imp::Source::start()?;
+        let (source, coverage) = imp::start()?;
         Some(Self {
             source,
             coverage,
             last: Instant::now(),
+            restarts: Restarts::default(),
+            counting: true,
         })
     }
 
@@ -71,15 +77,30 @@ impl ProcessNetReader {
         }
     }
 
-    /// The traffic since the previous call (or since [`ProcessNetReader::new`]).
-    pub fn read(&mut self) -> ProcessNetReading {
+    /// Whether the last [`ProcessNetReader::read`] had a reading.
+    pub fn is_counting(&self) -> bool {
+        self.counting
+    }
+
+    /// The traffic since the previous call (or since
+    /// [`ProcessNetReader::new`]), or `None` while nothing is counted
+    /// because someone ended the source.
+    pub fn read(&mut self) -> Option<ProcessNetReading> {
+        self.counting = self.source.is_alive();
+        if !self.counting {
+            if self.restarts.due() {
+                (self.source, self.coverage) = imp::start()?;
+                self.last = Instant::now();
+            }
+            return None;
+        }
         let counted = self.source.take();
         let now = Instant::now();
         let secs = now.duration_since(self.last).as_secs_f64();
         self.last = now;
-        ProcessNetReading {
+        Some(ProcessNetReading {
             per_pid: rates(counted, secs),
-        }
+        })
     }
 }
 
@@ -199,8 +220,12 @@ mod imp {
         primed: bool,
     }
 
+    pub fn start() -> Option<(Source, NetCoverage)> {
+        Source::start()
+    }
+
     impl Source {
-        pub fn start() -> Option<(Self, NetCoverage)> {
+        fn start() -> Option<(Self, NetCoverage)> {
             // Fails where the kernel has no socket statistics (or no TCP
             // byte counters, before 4.1): nothing to count then.
             let sockets = diag::tcp_sockets().ok()?;
@@ -221,6 +246,11 @@ mod imp {
                     NetCoverage::OwnUser
                 },
             ))
+        }
+
+        /// Asked for its counters, not listened to: never ends.
+        pub fn is_alive(&self) -> bool {
+            true
         }
 
         pub fn take(&mut self) -> Counted {
@@ -525,19 +555,14 @@ mod imp {
 
 #[cfg(windows)]
 mod imp {
-    use std::sync::{Arc, Mutex};
-
     use windows_sys::core::GUID;
-    use windows_sys::Win32::Foundation::{ERROR_ALREADY_EXISTS, ERROR_SUCCESS};
+    use windows_sys::Win32::Foundation::ERROR_SUCCESS;
     use windows_sys::Win32::System::Diagnostics::Etw::{
-        CloseTrace, ControlTraceW, EnableTraceEx2, OpenTraceW, ProcessTrace, StartTraceW,
-        CONTROLTRACE_HANDLE, EVENT_CONTROL_CODE_ENABLE_PROVIDER, EVENT_RECORD,
-        EVENT_TRACE_CONTROL_STOP, EVENT_TRACE_LOGFILEW, EVENT_TRACE_PROPERTIES,
-        EVENT_TRACE_REAL_TIME_MODE, PROCESSTRACE_HANDLE, PROCESS_TRACE_MODE_EVENT_RECORD,
-        PROCESS_TRACE_MODE_REAL_TIME, WNODE_FLAG_TRACED_GUID,
+        EnableTraceEx2, CONTROLTRACE_HANDLE, EVENT_CONTROL_CODE_ENABLE_PROVIDER,
     };
 
     use super::{Counted, NetCoverage};
+    use crate::etw::{Event, Listener, Session};
 
     /// Microsoft-Windows-Kernel-Network.
     const PROVIDER: GUID = GUID::from_u128(0x7dd42a49_5329_4832_8dfd_43d979153a88);
@@ -550,86 +575,23 @@ mod imp {
     /// IPv6 events carry 16-byte addresses.
     const IPV6: [u16; 4] = [26, 27, 58, 59];
 
-    type Shared = Arc<Mutex<Counted>>;
+    pub struct Network;
 
-    pub struct Source {
-        counted: Shared,
-        name: Vec<u16>,
-        thread: Option<std::thread::JoinHandle<()>>,
+    /// Bytes sent or received by a process.
+    pub struct Transfer {
+        pid: u32,
+        size: u32,
+        received: bool,
     }
 
-    // SAFETY: the handles are plain numbers, usable from any thread.
-    unsafe impl Send for Source {}
+    impl Listener for Network {
+        const KIND: &'static str = "network";
+        type Item = Transfer;
+        type Kept = Counted;
 
-    /// The session's name, one per program (app, service, MCP server), so a
-    /// session left behind by a crash is taken over by the next start.
-    fn session_name() -> Vec<u16> {
-        let program = std::env::current_exe()
-            .ok()
-            .and_then(|p| p.file_stem().map(|s| s.to_string_lossy().into_owned()))
-            .unwrap_or_else(|| "glasstask".into());
-        format!("GlassTask network ({program})")
-            .encode_utf16()
-            .chain(Some(0))
-            .collect()
-    }
-
-    /// Properties with room for the session name behind them.
-    #[repr(C)]
-    struct Properties {
-        props: EVENT_TRACE_PROPERTIES,
-        name: [u16; 256],
-    }
-
-    fn properties() -> Box<Properties> {
-        // SAFETY: all-zero is a valid EVENT_TRACE_PROPERTIES.
-        let mut p: Box<Properties> = Box::new(unsafe { std::mem::zeroed() });
-        p.props.Wnode.BufferSize = std::mem::size_of::<Properties>() as u32;
-        p.props.Wnode.Flags = WNODE_FLAG_TRACED_GUID;
-        p.props.Wnode.ClientContext = 1; // QPC time stamps
-        p.props.LogFileMode = EVENT_TRACE_REAL_TIME_MODE;
-        p.props.BufferSize = 64; // KB
-        p.props.MinimumBuffers = 4;
-        p.props.MaximumBuffers = 32;
-        p.props.FlushTimer = 1; // second
-        p.props.LoggerNameOffset = std::mem::offset_of!(Properties, name) as u32;
-        p
-    }
-
-    fn stop(name: &[u16]) {
-        let mut p = properties();
-        // SAFETY: the name is NUL-terminated, the properties sized above.
-        unsafe {
-            ControlTraceW(
-                CONTROLTRACE_HANDLE { Value: 0 },
-                name.as_ptr(),
-                &mut p.props,
-                EVENT_TRACE_CONTROL_STOP,
-            );
-        }
-    }
-
-    impl Source {
-        pub fn start() -> Option<(Self, NetCoverage)> {
-            let name = session_name();
-            let mut session = CONTROLTRACE_HANDLE { Value: 0 };
-            let mut started = || {
-                let mut p = properties();
-                // SAFETY: as in [stop].
-                unsafe { StartTraceW(&mut session, name.as_ptr(), &mut p.props) }
-            };
-            let mut status = started();
-            if status == ERROR_ALREADY_EXISTS {
-                // Left behind by a crashed run of this program.
-                stop(&name);
-                status = started();
-            }
-            // ERROR_ACCESS_DENIED without administrator rights.
-            if status != ERROR_SUCCESS {
-                return None;
-            }
+        fn enable(session: CONTROLTRACE_HANDLE) -> bool {
             // SAFETY: the session was just started; the GUID outlives the call.
-            let enabled = unsafe {
+            let status = unsafe {
                 EnableTraceEx2(
                     session,
                     &PROVIDER,
@@ -641,99 +603,37 @@ mod imp {
                     std::ptr::null(),
                 )
             };
-            if enabled != ERROR_SUCCESS {
-                stop(&name);
+            status == ERROR_SUCCESS
+        }
+
+        fn parse(event: &Event) -> Option<Transfer> {
+            let id = event.id();
+            let received = RECEIVED.contains(&id);
+            if !event.is_from(&PROVIDER) || !(received || SENT.contains(&id)) {
                 return None;
             }
-            let counted: Shared = Arc::default();
-            let context = Arc::into_raw(counted.clone()) as usize;
-            let consumer_name = name.clone();
-            let thread = std::thread::Builder::new()
-                .name("tm-process-network".into())
-                .spawn(move || consume(consumer_name, context));
-            let Ok(thread) = thread else {
-                // SAFETY: the reference handed to the thread is taken back.
-                drop(unsafe { Arc::from_raw(context as *const Mutex<Counted>) });
-                stop(&name);
-                return None;
-            };
-            Some((
-                Self {
-                    counted,
-                    name,
-                    thread: Some(thread),
-                },
-                NetCoverage::All,
-            ))
+            let (pid, size) = parse_event(event.data, IPV6.contains(&id))?;
+            Some(Transfer {
+                pid,
+                size,
+                received,
+            })
         }
 
-        pub fn take(&mut self) -> Counted {
-            std::mem::take(&mut *self.counted.lock().unwrap_or_else(|e| e.into_inner()))
-        }
-    }
-
-    impl Drop for Source {
-        fn drop(&mut self) {
-            stop(&self.name); // ends ProcessTrace on the thread
-            if let Some(t) = self.thread.take() {
-                let _ = t.join();
+        fn keep(counted: &mut Counted, t: Transfer) {
+            let entry = counted.entry(t.pid).or_default();
+            if t.received {
+                entry.0 += u64::from(t.size);
+            } else {
+                entry.1 += u64::from(t.size);
             }
         }
     }
 
-    /// Reads the session's events until it is stopped. `context` is a
-    /// reference to the shared counts, given up when done.
-    fn consume(mut name: Vec<u16>, context: usize) {
-        // SAFETY: all-zero is a valid EVENT_TRACE_LOGFILEW.
-        let mut log: EVENT_TRACE_LOGFILEW = unsafe { std::mem::zeroed() };
-        log.LoggerName = name.as_mut_ptr();
-        log.Anonymous1.ProcessTraceMode =
-            PROCESS_TRACE_MODE_REAL_TIME | PROCESS_TRACE_MODE_EVENT_RECORD;
-        log.Anonymous2.EventRecordCallback = Some(on_event);
-        log.Context = context as *mut _;
-        // SAFETY: `log` and the name live until ProcessTrace returns.
-        unsafe {
-            let handle: PROCESSTRACE_HANDLE = OpenTraceW(&mut log);
-            if handle.Value != u64::MAX {
-                ProcessTrace(&handle, 1, std::ptr::null(), std::ptr::null());
-                CloseTrace(handle);
-            }
-            drop(Arc::from_raw(context as *const Mutex<Counted>));
-        }
-    }
+    pub type Source = Session<Network>;
 
-    unsafe extern "system" fn on_event(record: *mut EVENT_RECORD) {
-        // SAFETY: ETW passes a valid record for the duration of the call;
-        // its context is the counts kept alive by [consume].
-        let record = unsafe { &*record };
-        let header = &record.EventHeader;
-        let (a, b) = (&header.ProviderId, &PROVIDER);
-        if (a.data1, a.data2, a.data3, a.data4) != (b.data1, b.data2, b.data3, b.data4) {
-            return;
-        }
-        let id = header.EventDescriptor.Id;
-        let received = RECEIVED.contains(&id);
-        if !received && !SENT.contains(&id) {
-            return;
-        }
-        let len = record.UserDataLength as usize;
-        if record.UserData.is_null() || len < 8 {
-            return;
-        }
-        // SAFETY: UserData holds UserDataLength bytes.
-        let data = unsafe { std::slice::from_raw_parts(record.UserData as *const u8, len) };
-        let Some((pid, size)) = parse_event(data, IPV6.contains(&id)) else {
-            return;
-        };
-        // SAFETY: see above.
-        let counted = unsafe { &*(record.UserContext as *const Mutex<Counted>) };
-        let mut counted = counted.lock().unwrap_or_else(|e| e.into_inner());
-        let entry = counted.entry(pid).or_default();
-        if received {
-            entry.0 += u64::from(size);
-        } else {
-            entry.1 += u64::from(size);
-        }
+    pub fn start() -> Option<(Source, NetCoverage)> {
+        Some((Source::start()?, NetCoverage::All))
     }
 
     /// The process id and size of a send or receive event: `PID`, `size`,
@@ -757,9 +657,13 @@ mod imp {
 
     pub struct Source;
 
+    pub fn start() -> Option<(Source, NetCoverage)> {
+        None
+    }
+
     impl Source {
-        pub fn start() -> Option<(Self, NetCoverage)> {
-            None
+        pub fn is_alive(&self) -> bool {
+            false
         }
 
         pub fn take(&mut self) -> Counted {
@@ -851,7 +755,7 @@ mod tests {
         let server = server.join().unwrap();
         let me = std::process::id();
         assert!(reader.covers(me));
-        let reading = reader.read();
+        let reading = reader.read().unwrap();
         let (rx, tx) = reading.per_pid.get(&me).copied().unwrap_or_default();
         // Both ends are this process: 1 MiB each way, as a rate over the
         // (short) time since the reader started.
@@ -879,7 +783,10 @@ mod tests {
                 let _ = socket.send_to(&[7; 1000], "192.0.2.1:9");
             }
             std::thread::sleep(std::time::Duration::from_millis(1000));
-            let sent = |r: &mut ProcessNetReader| r.read().per_pid.get(&me).map_or(0, |v| v.1);
+            let sent = |r: &mut ProcessNetReader| {
+                let reading = r.read().expect("still counting");
+                reading.per_pid.get(&me).map_or(0, |v| v.1)
+            };
             by_first += sent(&mut first);
             by_second += sent(&mut second);
             if by_first > 0 && by_second > 0 {
@@ -890,6 +797,15 @@ mod tests {
             by_first > 0 && by_second > 0,
             "first reader: {by_first}, second reader: {by_second}"
         );
+        // Ended by someone else: not available, then counted again.
+        first.source.stop_from_outside();
+        assert_eq!(first.read(), None);
+        assert!(!first.is_counting());
+        assert!(first.read().is_some(), "started again at once");
+        first.source.stop_from_outside();
+        assert_eq!(first.read(), None);
+        assert_eq!(first.read(), None, "not again right away");
+        assert!(second.read().is_some());
     }
 
     #[cfg(target_os = "linux")]
