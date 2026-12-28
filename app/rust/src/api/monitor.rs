@@ -9,6 +9,7 @@ use tm_core::{
 };
 
 use crate::frb_generated::StreamSink;
+use crate::sampling::SAMPLING;
 
 /// One sample of system-wide metrics, as sent to Dart.
 pub struct SystemSample {
@@ -476,7 +477,7 @@ pub fn watch_system(sink: StreamSink<SystemSample>) -> anyhow::Result<()> {
     // Without administrator rights, the background service counts the
     // traffic per process while it runs.
     collector.use_service_network(Some(tm_core::agent::data_dir()));
-    std::thread::Builder::new()
+    let thread = std::thread::Builder::new()
         .name("tm-collector".into())
         .spawn(move || {
             // On time even under full load; slow work stays off this thread.
@@ -485,10 +486,11 @@ pub fn watch_system(sink: StreamSink<SystemSample>) -> anyhow::Result<()> {
             loop {
                 next += Duration::from_millis(sample_interval_ms().into());
                 let now = Instant::now();
-                if next > now {
-                    std::thread::sleep(next - now);
-                } else {
+                if next <= now {
                     next = now; // We fell behind (e.g. system suspend): don't burst.
+                }
+                if !SAMPLING.sleep_until(next) {
+                    break; // The app is closing.
                 }
                 let snapshot = collector.sample();
                 super::history::record_sample(&snapshot);
@@ -497,5 +499,6 @@ pub fn watch_system(sink: StreamSink<SystemSample>) -> anyhow::Result<()> {
                 }
             }
         })?;
+    SAMPLING.add(thread);
     Ok(())
 }
