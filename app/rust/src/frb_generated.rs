@@ -3237,6 +3237,11 @@ impl SseDecode for crate::api::monitor::GpuSample {
         let mut var_dedicatedTotalBytes = <Option<i64>>::sse_decode(deserializer);
         let mut var_sharedUsedBytes = <Option<i64>>::sse_decode(deserializer);
         let mut var_sharedTotalBytes = <Option<i64>>::sse_decode(deserializer);
+        let mut var_hotspotCelsius = <Option<f32>>::sse_decode(deserializer);
+        let mut var_clockMhz = <Option<u32>>::sse_decode(deserializer);
+        let mut var_memoryClockMhz = <Option<u32>>::sse_decode(deserializer);
+        let mut var_powerWatts = <Option<f32>>::sse_decode(deserializer);
+        let mut var_powerOfBoard = <bool>::sse_decode(deserializer);
         return crate::api::monitor::GpuSample {
             id: var_id,
             name: var_name,
@@ -3245,6 +3250,11 @@ impl SseDecode for crate::api::monitor::GpuSample {
             dedicated_total_bytes: var_dedicatedTotalBytes,
             shared_used_bytes: var_sharedUsedBytes,
             shared_total_bytes: var_sharedTotalBytes,
+            hotspot_celsius: var_hotspotCelsius,
+            clock_mhz: var_clockMhz,
+            memory_clock_mhz: var_memoryClockMhz,
+            power_watts: var_powerWatts,
+            power_of_board: var_powerOfBoard,
         };
     }
 }
@@ -6260,6 +6270,11 @@ impl flutter_rust_bridge::IntoDart for crate::api::monitor::GpuSample {
             self.dedicated_total_bytes.into_into_dart().into_dart(),
             self.shared_used_bytes.into_into_dart().into_dart(),
             self.shared_total_bytes.into_into_dart().into_dart(),
+            self.hotspot_celsius.into_into_dart().into_dart(),
+            self.clock_mhz.into_into_dart().into_dart(),
+            self.memory_clock_mhz.into_into_dart().into_dart(),
+            self.power_watts.into_into_dart().into_dart(),
+            self.power_of_board.into_into_dart().into_dart(),
         ]
         .into_dart()
     }
@@ -8282,6 +8297,11 @@ impl SseEncode for crate::api::monitor::GpuSample {
         <Option<i64>>::sse_encode(self.dedicated_total_bytes, serializer);
         <Option<i64>>::sse_encode(self.shared_used_bytes, serializer);
         <Option<i64>>::sse_encode(self.shared_total_bytes, serializer);
+        <Option<f32>>::sse_encode(self.hotspot_celsius, serializer);
+        <Option<u32>>::sse_encode(self.clock_mhz, serializer);
+        <Option<u32>>::sse_encode(self.memory_clock_mhz, serializer);
+        <Option<f32>>::sse_encode(self.power_watts, serializer);
+        <bool>::sse_encode(self.power_of_board, serializer);
     }
 }
 

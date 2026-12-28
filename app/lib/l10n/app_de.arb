@@ -1010,5 +1010,14 @@
   "autostartBlockedHint": "In den Windows-Einstellungen ausgeschaltet. Nur dort lässt es sich wieder einschalten, unter Apps > Autostart.",
   "autostartOpenSettings": "Windows-Einstellungen öffnen",
   "autostartPolicyHint": "Von deinem Administrator festgelegt.",
-  "autostartFailed": "Ließ sich nicht ändern: {message}"
+  "autostartFailed": "Ließ sich nicht ändern: {message}",
+  "gpuHotspot": "Hotspot",
+  "gpuHotspotHint": "Die heißeste Stelle auf dem Grafikchip, meist 10–20 °C über seiner Temperatur. Wird es hier zu heiß, taktet die Karte herunter.",
+  "gpuClock": "Takt",
+  "gpuClockHint": "So schnell läuft der Grafikchip in diesem Moment. Hat die Karte nichts zu tun, fällt er auf 0 MHz, auch zwischen zwei Bildern.",
+  "gpuMemoryClock": "Speichertakt",
+  "gpuPower": "Leistungsaufnahme",
+  "gpuPowerBoardHint": "Was die ganze Grafikkarte verbraucht, mit Speicher und Lüftern.",
+  "gpuPowerChipHint": "Was der Grafikchip verbraucht. Die ganze Karte braucht mehr, meldet das aber nicht.",
+  "gpuNotAvailable": "Bei dieser Karte nicht verfügbar: {list}."
 }

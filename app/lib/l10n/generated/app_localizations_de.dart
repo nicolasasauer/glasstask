@@ -4112,4 +4112,37 @@ class AppLocalizationsDe extends AppLocalizations {
   String autostartFailed(String message) {
     return 'Ließ sich nicht ändern: $message';
   }
+
+  @override
+  String get gpuHotspot => 'Hotspot';
+
+  @override
+  String get gpuHotspotHint =>
+      'Die heißeste Stelle auf dem Grafikchip, meist 10–20 °C über seiner Temperatur. Wird es hier zu heiß, taktet die Karte herunter.';
+
+  @override
+  String get gpuClock => 'Takt';
+
+  @override
+  String get gpuClockHint =>
+      'So schnell läuft der Grafikchip in diesem Moment. Hat die Karte nichts zu tun, fällt er auf 0 MHz, auch zwischen zwei Bildern.';
+
+  @override
+  String get gpuMemoryClock => 'Speichertakt';
+
+  @override
+  String get gpuPower => 'Leistungsaufnahme';
+
+  @override
+  String get gpuPowerBoardHint =>
+      'Was die ganze Grafikkarte verbraucht, mit Speicher und Lüftern.';
+
+  @override
+  String get gpuPowerChipHint =>
+      'Was der Grafikchip verbraucht. Die ganze Karte braucht mehr, meldet das aber nicht.';
+
+  @override
+  String gpuNotAvailable(String list) {
+    return 'Bei dieser Karte nicht verfügbar: $list.';
+  }
 }

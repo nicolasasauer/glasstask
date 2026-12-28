@@ -3159,8 +3159,8 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   GpuSample dco_decode_gpu_sample(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     final arr = raw as List<dynamic>;
-    if (arr.length != 7)
-      throw Exception('unexpected arr length: expect 7 but see ${arr.length}');
+    if (arr.length != 12)
+      throw Exception('unexpected arr length: expect 12 but see ${arr.length}');
     return GpuSample(
       id: dco_decode_String(arr[0]),
       name: dco_decode_String(arr[1]),
@@ -3169,6 +3169,11 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       dedicatedTotalBytes: dco_decode_opt_box_autoadd_i_64(arr[4]),
       sharedUsedBytes: dco_decode_opt_box_autoadd_i_64(arr[5]),
       sharedTotalBytes: dco_decode_opt_box_autoadd_i_64(arr[6]),
+      hotspotCelsius: dco_decode_opt_box_autoadd_f_32(arr[7]),
+      clockMhz: dco_decode_opt_box_autoadd_u_32(arr[8]),
+      memoryClockMhz: dco_decode_opt_box_autoadd_u_32(arr[9]),
+      powerWatts: dco_decode_opt_box_autoadd_f_32(arr[10]),
+      powerOfBoard: dco_decode_bool(arr[11]),
     );
   }
 
@@ -4958,6 +4963,11 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     var var_dedicatedTotalBytes = sse_decode_opt_box_autoadd_i_64(deserializer);
     var var_sharedUsedBytes = sse_decode_opt_box_autoadd_i_64(deserializer);
     var var_sharedTotalBytes = sse_decode_opt_box_autoadd_i_64(deserializer);
+    var var_hotspotCelsius = sse_decode_opt_box_autoadd_f_32(deserializer);
+    var var_clockMhz = sse_decode_opt_box_autoadd_u_32(deserializer);
+    var var_memoryClockMhz = sse_decode_opt_box_autoadd_u_32(deserializer);
+    var var_powerWatts = sse_decode_opt_box_autoadd_f_32(deserializer);
+    var var_powerOfBoard = sse_decode_bool(deserializer);
     return GpuSample(
       id: var_id,
       name: var_name,
@@ -4966,6 +4976,11 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       dedicatedTotalBytes: var_dedicatedTotalBytes,
       sharedUsedBytes: var_sharedUsedBytes,
       sharedTotalBytes: var_sharedTotalBytes,
+      hotspotCelsius: var_hotspotCelsius,
+      clockMhz: var_clockMhz,
+      memoryClockMhz: var_memoryClockMhz,
+      powerWatts: var_powerWatts,
+      powerOfBoard: var_powerOfBoard,
     );
   }
 
@@ -7319,6 +7334,11 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     sse_encode_opt_box_autoadd_i_64(self.dedicatedTotalBytes, serializer);
     sse_encode_opt_box_autoadd_i_64(self.sharedUsedBytes, serializer);
     sse_encode_opt_box_autoadd_i_64(self.sharedTotalBytes, serializer);
+    sse_encode_opt_box_autoadd_f_32(self.hotspotCelsius, serializer);
+    sse_encode_opt_box_autoadd_u_32(self.clockMhz, serializer);
+    sse_encode_opt_box_autoadd_u_32(self.memoryClockMhz, serializer);
+    sse_encode_opt_box_autoadd_f_32(self.powerWatts, serializer);
+    sse_encode_bool(self.powerOfBoard, serializer);
   }
 
   @protected

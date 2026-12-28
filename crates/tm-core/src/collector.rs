@@ -151,7 +151,10 @@ impl Collector {
         let networks = processes_due.then(|| self.networks.read());
         // Temperatures and the battery change slowly; the process list's
         // pace is plenty.
-        let sensors = processes_due.then(|| self.sensors.read());
+        let sensors = processes_due.then(|| {
+            self.sensors
+                .read_with(gpu.as_ref().and_then(|g| g.sensors.as_deref()))
+        });
         let cpu = CpuSnapshot {
             total: self.system.global_cpu_usage(),
             per_core: self.system.cpus().iter().map(|c| c.usage()).collect(),
@@ -590,6 +593,7 @@ mod tests {
             dedicated_total: None,
             shared_used: None,
             shared_total: None,
+            telemetry: Default::default(),
         };
         // NVIDIA on Linux: listed, but without engine figures.
         let mut list = vec![process(1)];
@@ -613,6 +617,7 @@ mod tests {
                 percent: 30.0,
             }])],
             per_process: HashMap::from([(1, 30.0)]),
+            sensors: None,
             memory_per_process: HashMap::from([(
                 1,
                 crate::GpuMemory {

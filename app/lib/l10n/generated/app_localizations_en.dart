@@ -4090,4 +4090,37 @@ class AppLocalizationsEn extends AppLocalizations {
   String autostartFailed(String message) {
     return 'Couldn\'t be changed: $message';
   }
+
+  @override
+  String get gpuHotspot => 'Hotspot';
+
+  @override
+  String get gpuHotspotHint =>
+      'The hottest spot on the graphics chip, usually 10–20 °C above its temperature. The card slows down when it gets too hot here.';
+
+  @override
+  String get gpuClock => 'Clock';
+
+  @override
+  String get gpuClockHint =>
+      'How fast the graphics chip runs at this moment. It drops to 0 MHz whenever the card has nothing to do, even between two frames.';
+
+  @override
+  String get gpuMemoryClock => 'Memory clock';
+
+  @override
+  String get gpuPower => 'Power draw';
+
+  @override
+  String get gpuPowerBoardHint =>
+      'What the whole graphics card draws, with memory and fans.';
+
+  @override
+  String get gpuPowerChipHint =>
+      'What the graphics chip draws. The whole card draws more; it doesn\'t report that.';
+
+  @override
+  String gpuNotAvailable(String list) {
+    return 'Not available on this card: $list.';
+  }
 }

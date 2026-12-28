@@ -373,6 +373,9 @@ const eventColumns = [
   7 => ('battery_power', 'watts'),
   8 => ('network_received', 'bytes_per_sec'),
   9 => ('network_sent', 'bytes_per_sec'),
+  20 => ('gpu_hotspot', 'celsius'),
+  21 => ('gpu_clock', 'mhz'),
+  22 => ('gpu_power', 'watts'),
   _ => ('kind_$kind', ''),
 };
 
