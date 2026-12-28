@@ -11,6 +11,7 @@
 //!   (one object per row, keyed by column name, `null` for unknown values).
 
 use std::io::{self, Write};
+use std::path::{Path, PathBuf};
 
 use crate::history_store::{HistoryPoint, ProcessesAt};
 use crate::ProcessSnapshot;
@@ -194,11 +195,11 @@ pub const SYSTEM_HISTORY_COLUMNS: &[Column] = &[
     ),
     col(
         "network_avg_bytes_per_sec",
-        "Average received + sent rate over all network adapters",
+        "Average received + sent rate over all physical network adapters",
     ),
     col(
         "network_max_bytes_per_sec",
-        "Highest received + sent rate over all network adapters",
+        "Highest received + sent rate over all physical network adapters",
     ),
     col("gpu_avg_percent", "Average usage of the busiest GPU, 0-100"),
     col("gpu_max_percent", "Highest usage of the busiest GPU, 0-100"),
@@ -443,7 +444,7 @@ fn plain(v: &Value) -> String {
 /// `+`, `-`, `@`, a tab or a carriage return gets a leading `'`, so a
 /// spreadsheet shows it as text instead of evaluating it (OWASP: CSV
 /// injection; quotes alone don't help, they are gone after the import).
-fn csv_field(s: &str) -> String {
+pub fn csv_field(s: &str) -> String {
     let s: std::borrow::Cow<str> = if s.starts_with(['=', '+', '-', '@', '\t', '\r']) {
         format!("'{s}").into()
     } else {
@@ -491,6 +492,66 @@ pub fn iso_utc(ms: u64) -> String {
         rem % 3600 / 60,
         rem % 60
     )
+}
+
+/// The user's documents folder, where files they asked for are saved.
+pub fn documents_dir() -> Option<PathBuf> {
+    imp::documents_dir()
+}
+
+#[cfg(windows)]
+mod imp {
+    use std::os::windows::ffi::OsStringExt;
+    use std::path::PathBuf;
+
+    use windows_sys::Win32::System::Com::CoTaskMemFree;
+    use windows_sys::Win32::UI::Shell::{FOLDERID_Documents, SHGetKnownFolderPath};
+
+    /// Asked from Windows: the folder may be moved (OneDrive, another drive).
+    pub fn documents_dir() -> Option<PathBuf> {
+        let mut path = std::ptr::null_mut();
+        // SAFETY: valid folder ID and out pointer; the string is
+        // NUL-terminated on success and freed below in any case.
+        unsafe {
+            let ok = SHGetKnownFolderPath(&FOLDERID_Documents, 0, std::ptr::null_mut(), &mut path);
+            let found = (ok == 0 && !path.is_null()).then(|| {
+                let len = (0..).take_while(|&i| *path.add(i) != 0).count();
+                std::ffi::OsString::from_wide(std::slice::from_raw_parts(path, len)).into()
+            });
+            CoTaskMemFree(path.cast());
+            found
+        }
+    }
+}
+
+#[cfg(not(windows))]
+mod imp {
+    use std::path::PathBuf;
+
+    pub fn documents_dir() -> Option<PathBuf> {
+        let home = PathBuf::from(std::env::var_os("HOME").filter(|h| !h.is_empty())?);
+        let config = std::env::var_os("XDG_CONFIG_HOME")
+            .filter(|v| !v.is_empty())
+            .map_or_else(|| home.join(".config"), PathBuf::from);
+        // Linux desktops name the folder in the user's language.
+        let named = std::fs::read_to_string(config.join("user-dirs.dirs"))
+            .ok()
+            .and_then(|text| super::xdg_documents(&text, &home));
+        Some(named.unwrap_or_else(|| home.join("Documents")))
+    }
+}
+
+/// The documents folder in the text of a `user-dirs.dirs` file.
+#[cfg_attr(windows, allow(dead_code))]
+fn xdg_documents(text: &str, home: &Path) -> Option<PathBuf> {
+    let value = text
+        .lines()
+        .find_map(|l| l.trim().strip_prefix("XDG_DOCUMENTS_DIR="))?
+        .trim_matches('"');
+    match value.strip_prefix("$HOME") {
+        Some(rest) => Some(home.join(rest.trim_start_matches('/'))),
+        None => value.starts_with('/').then(|| value.into()),
+    }
 }
 
 /// Year, month and day of a day count since 1970-01-01 (Howard Hinnant's
@@ -700,6 +761,21 @@ mod tests {
             lines[3],
             "1970-01-01T00:01:01Z,61000,false,3,p3,1,2,3,0.25,"
         );
+    }
+
+    #[test]
+    fn finds_the_documents_folder_of_a_linux_desktop() {
+        let home = Path::new("/home/me");
+        let of = |text: &str| xdg_documents(text, home);
+        assert_eq!(
+            of("# comment\nXDG_DESKTOP_DIR=\"$HOME/Desktop\"\nXDG_DOCUMENTS_DIR=\"$HOME/Dokumente\"\n"),
+            Some("/home/me/Dokumente".into())
+        );
+        assert_eq!(
+            of("XDG_DOCUMENTS_DIR=\"/data/docs\""),
+            Some("/data/docs".into())
+        );
+        assert_eq!(of("XDG_MUSIC_DIR=\"$HOME/Music\""), None);
     }
 
     #[test]

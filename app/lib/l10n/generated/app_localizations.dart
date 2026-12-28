@@ -3566,7 +3566,7 @@ abstract class AppLocalizations {
   /// MCP dialog: master switch subtitle
   ///
   /// In en, this message translates to:
-  /// **'System, processes and the history – nothing is ended, changed or deleted.'**
+  /// **'System, processes, the history and measurements – nothing is ended, changed or deleted.'**
   String get mcpReadHint;
 
   /// MCP dialog: list of commands
@@ -3785,6 +3785,54 @@ abstract class AppLocalizations {
   /// **'Which folders grew or shrank between analyses, and larger files added lately'**
   String get mcpToolStorageChangesHint;
 
+  /// MCP command
+  ///
+  /// In en, this message translates to:
+  /// **'Measurement: start'**
+  String get mcpToolMeasurementStart;
+
+  /// MCP command
+  ///
+  /// In en, this message translates to:
+  /// **'Records one program\'s CPU, memory, GPU, disk and network use every second or so, in the background'**
+  String get mcpToolMeasurementStartHint;
+
+  /// MCP command
+  ///
+  /// In en, this message translates to:
+  /// **'Measurement: stop'**
+  String get mcpToolMeasurementStop;
+
+  /// MCP command
+  ///
+  /// In en, this message translates to:
+  /// **'Ends the measurement and sums it up: average, maximum and 95th percentile'**
+  String get mcpToolMeasurementStopHint;
+
+  /// MCP command
+  ///
+  /// In en, this message translates to:
+  /// **'Measurement: result'**
+  String get mcpToolMeasurementResult;
+
+  /// MCP command
+  ///
+  /// In en, this message translates to:
+  /// **'The summary and the course of a measurement, also while it is running'**
+  String get mcpToolMeasurementResultHint;
+
+  /// MCP command
+  ///
+  /// In en, this message translates to:
+  /// **'Measurement: export'**
+  String get mcpToolMeasurementExport;
+
+  /// MCP command
+  ///
+  /// In en, this message translates to:
+  /// **'Saves a measurement as a new CSV or JSON file in Documents/GlassTask'**
+  String get mcpToolMeasurementExportHint;
+
   /// Button in the header that jumps to the process search (Ctrl+F is shown beside it).
   ///
   /// In en, this message translates to:
@@ -3935,6 +3983,18 @@ abstract class AppLocalizations {
   /// **'Together'**
   String get networkCombined;
 
+  /// Network chart: the sum, where there are virtual adapters (WSL, a VPN) that it leaves out
+  ///
+  /// In en, this message translates to:
+  /// **'Physical adapters'**
+  String get networkPhysicalAdapters;
+
+  /// No description provided for @networkVirtualHint.
+  ///
+  /// In en, this message translates to:
+  /// **'Virtual adapters (such as WSL\'s, a virtual machine\'s or a VPN\'s) aren\'t part of the total: their traffic either also passes a physical adapter and would count twice, or stays on this computer.'**
+  String get networkVirtualHint;
+
   /// No description provided for @networkSplit.
   ///
   /// In en, this message translates to:
@@ -3944,7 +4004,7 @@ abstract class AppLocalizations {
   /// No description provided for @networkSplitHint.
   ///
   /// In en, this message translates to:
-  /// **'All adapters in one chart, or one chart each. The faint area behind is the sum of all adapters.'**
+  /// **'All adapters in one chart, or one chart each. The faint area behind is the sum of all physical adapters.'**
   String get networkSplitHint;
 
   /// No description provided for @networkSplitOne.

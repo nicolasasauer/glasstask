@@ -2213,7 +2213,7 @@
   "@mcpIntro": {
     "description": "MCP dialog: intro"
   },
-  "mcpReadHint": "System, processes and the history – nothing is ended, changed or deleted.",
+  "mcpReadHint": "System, processes, the history and measurements – nothing is ended, changed or deleted.",
   "@mcpReadHint": {
     "description": "MCP dialog: master switch subtitle"
   },
@@ -2374,6 +2374,38 @@
   "@mcpToolStorageChangesHint": {
     "description": "MCP command"
   },
+  "mcpToolMeasurementStart": "Measurement: start",
+  "@mcpToolMeasurementStart": {
+    "description": "MCP command"
+  },
+  "mcpToolMeasurementStartHint": "Records one program's CPU, memory, GPU, disk and network use every second or so, in the background",
+  "@mcpToolMeasurementStartHint": {
+    "description": "MCP command"
+  },
+  "mcpToolMeasurementStop": "Measurement: stop",
+  "@mcpToolMeasurementStop": {
+    "description": "MCP command"
+  },
+  "mcpToolMeasurementStopHint": "Ends the measurement and sums it up: average, maximum and 95th percentile",
+  "@mcpToolMeasurementStopHint": {
+    "description": "MCP command"
+  },
+  "mcpToolMeasurementResult": "Measurement: result",
+  "@mcpToolMeasurementResult": {
+    "description": "MCP command"
+  },
+  "mcpToolMeasurementResultHint": "The summary and the course of a measurement, also while it is running",
+  "@mcpToolMeasurementResultHint": {
+    "description": "MCP command"
+  },
+  "mcpToolMeasurementExport": "Measurement: export",
+  "@mcpToolMeasurementExport": {
+    "description": "MCP command"
+  },
+  "mcpToolMeasurementExportHint": "Saves a measurement as a new CSV or JSON file in Documents/GlassTask",
+  "@mcpToolMeasurementExportHint": {
+    "description": "MCP command"
+  },
   "searchShortcut": "Search processes",
   "@searchShortcut": {
     "description": "Button in the header that jumps to the process search (Ctrl+F is shown beside it)."
@@ -2449,8 +2481,13 @@
     "placeholders": { "above": {"type": "String"} }
   },
   "networkCombined": "Together",
+  "networkPhysicalAdapters": "Physical adapters",
+  "@networkPhysicalAdapters": {
+    "description": "Network chart: the sum, where there are virtual adapters (WSL, a VPN) that it leaves out"
+  },
+  "networkVirtualHint": "Virtual adapters (such as WSL's, a virtual machine's or a VPN's) aren't part of the total: their traffic either also passes a physical adapter and would count twice, or stays on this computer.",
   "networkSplit": "Per adapter",
-  "networkSplitHint": "All adapters in one chart, or one chart each. The faint area behind is the sum of all adapters.",
+  "networkSplitHint": "All adapters in one chart, or one chart each. The faint area behind is the sum of all physical adapters.",
   "networkSplitOne": "There is only one adapter to show.",
   "networkPerAdapterTitle": "Network (per adapter)",
   "gpuPerEngineTitle": "GPU usage (per engine)",

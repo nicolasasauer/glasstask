@@ -75,6 +75,22 @@ String mcpSummary(AppLocalizations l10n, McpSettingsInfo info) {
         l10n.mcpToolStorageChanges,
         l10n.mcpToolStorageChangesHint,
       ),
+      'measurement_start' => (
+        l10n.mcpToolMeasurementStart,
+        l10n.mcpToolMeasurementStartHint,
+      ),
+      'measurement_stop' => (
+        l10n.mcpToolMeasurementStop,
+        l10n.mcpToolMeasurementStopHint,
+      ),
+      'measurement_result' => (
+        l10n.mcpToolMeasurementResult,
+        l10n.mcpToolMeasurementResultHint,
+      ),
+      'measurement_export' => (
+        l10n.mcpToolMeasurementExport,
+        l10n.mcpToolMeasurementExportHint,
+      ),
       'add_note' => (l10n.mcpToolAddNote, l10n.mcpToolAddNoteHint),
       _ => (tool, ''),
     };

@@ -246,7 +246,7 @@ down right now? Why did it stutter at 14:32?*
 | Treemap | RAM share as tile size, CPU load as colour | Memory split at the chosen moment |
 | Heatmap rows | One row per app, colour intensity = load | Recurring patterns (what starts every morning at 9) |
 | Event markers | Process starts, crashes, lags as clickable points; the user's own notes as flags | Finding out afterwards why it stuttered |
-| Mirrored lines | Network: each adapter's download above the zero line, its upload below (sides swappable), in one colour per adapter (light fill to zero), the sum of all adapters as a faint area behind; optionally one chart per adapter | Seeing at a glance which adapter sends or receives, and how much |
+| Mirrored lines | Network: each adapter's download above the zero line, its upload below (sides swappable), in one colour per adapter (light fill to zero), the sum of the physical adapters as a faint area behind (a virtual adapter's traffic, such as WSL's, passes a physical one too or stays on the computer); optionally one chart per adapter | Seeing at a glance which adapter sends or receives, and how much |
 
 Stacked areas show the **top 5 apps per resource** by default, the rest as one grey layer "Other".
 
@@ -504,6 +504,8 @@ Done:
   analyses (drive fill levels and their trend, the folder tree of the last analysis to open level by level with the
   largest files, what grew between two analyses); reading and each command can be turned off in the settings.
   The storage commands read what the app and the background service stored; they never start an analysis.
+  Measurements record one program at a fixed interval inside `tm-mcp`, only while one is running, with a time
+  limit; a summary and an export to CSV or JSON follow (`docs/EXPORT.md`).
 - **Notes on the timeline:** the user marks a moment ("it stuttered here") with the *Note* button, the N key or, on
   Windows, a global shortcut that also works in a full-screen game; an assistant adds one with the MCP command
   `add_note`. Notes are events of the kind `note` in the history, drawn as flags, and can be changed and deleted.
@@ -531,7 +533,7 @@ Done:
   (and dash) per adapter, live and from the history; the history stores download and upload per adapter
   apart from now on (older history keeps one line per adapter of their sum).
   A button swaps the sides (upload above, download below), a switch shows one chart per adapter; the sum of
-  all adapters lies behind as a faint area of the same hue, in both views. Both choices are kept.
+  the physical adapters lies behind as a faint area of the same hue, in both views. Both choices are kept.
 - **Back to live by itself:** a pause that came from clicking a moment (a chart or an event) ends when its
   details are closed – the popover, and the process details opened from it, closed means nothing is looked at
   any more. A pause from the button, the slider or a zoom stays. While paused, "Back to live" is in the accent

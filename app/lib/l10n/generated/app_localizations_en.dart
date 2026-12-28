@@ -2330,7 +2330,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get mcpReadHint =>
-      'System, processes and the history – nothing is ended, changed or deleted.';
+      'System, processes, the history and measurements – nothing is ended, changed or deleted.';
 
   @override
   String get mcpCommands => 'Commands';
@@ -2461,6 +2461,34 @@ class AppLocalizationsEn extends AppLocalizations {
       'Which folders grew or shrank between analyses, and larger files added lately';
 
   @override
+  String get mcpToolMeasurementStart => 'Measurement: start';
+
+  @override
+  String get mcpToolMeasurementStartHint =>
+      'Records one program\'s CPU, memory, GPU, disk and network use every second or so, in the background';
+
+  @override
+  String get mcpToolMeasurementStop => 'Measurement: stop';
+
+  @override
+  String get mcpToolMeasurementStopHint =>
+      'Ends the measurement and sums it up: average, maximum and 95th percentile';
+
+  @override
+  String get mcpToolMeasurementResult => 'Measurement: result';
+
+  @override
+  String get mcpToolMeasurementResultHint =>
+      'The summary and the course of a measurement, also while it is running';
+
+  @override
+  String get mcpToolMeasurementExport => 'Measurement: export';
+
+  @override
+  String get mcpToolMeasurementExportHint =>
+      'Saves a measurement as a new CSV or JSON file in Documents/GlassTask';
+
+  @override
   String get searchShortcut => 'Search processes';
 
   @override
@@ -2550,11 +2578,18 @@ class AppLocalizationsEn extends AppLocalizations {
   String get networkCombined => 'Together';
 
   @override
+  String get networkPhysicalAdapters => 'Physical adapters';
+
+  @override
+  String get networkVirtualHint =>
+      'Virtual adapters (such as WSL\'s, a virtual machine\'s or a VPN\'s) aren\'t part of the total: their traffic either also passes a physical adapter and would count twice, or stays on this computer.';
+
+  @override
   String get networkSplit => 'Per adapter';
 
   @override
   String get networkSplitHint =>
-      'All adapters in one chart, or one chart each. The faint area behind is the sum of all adapters.';
+      'All adapters in one chart, or one chart each. The faint area behind is the sum of all physical adapters.';
 
   @override
   String get networkSplitOne => 'There is only one adapter to show.';

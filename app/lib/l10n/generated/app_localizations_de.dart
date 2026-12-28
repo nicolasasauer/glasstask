@@ -2345,7 +2345,7 @@ class AppLocalizationsDe extends AppLocalizations {
 
   @override
   String get mcpReadHint =>
-      'System, Prozesse und Verlauf – nichts wird beendet, geändert oder gelöscht.';
+      'System, Prozesse, Verlauf und Messungen – nichts wird beendet, geändert oder gelöscht.';
 
   @override
   String get mcpCommands => 'Befehle';
@@ -2475,6 +2475,34 @@ class AppLocalizationsDe extends AppLocalizations {
       'Welche Ordner zwischen Analysen gewachsen oder geschrumpft sind, und neu hinzugekommene größere Dateien';
 
   @override
+  String get mcpToolMeasurementStart => 'Messung: Start';
+
+  @override
+  String get mcpToolMeasurementStartHint =>
+      'Zeichnet CPU, Arbeitsspeicher, GPU, Datenträger und Netzwerk eines Programms auf, etwa jede Sekunde, im Hintergrund';
+
+  @override
+  String get mcpToolMeasurementStop => 'Messung: Stopp';
+
+  @override
+  String get mcpToolMeasurementStopHint =>
+      'Beendet die Messung und fasst sie zusammen: Mittel, Maximum und 95. Perzentil';
+
+  @override
+  String get mcpToolMeasurementResult => 'Messung: Ergebnis';
+
+  @override
+  String get mcpToolMeasurementResultHint =>
+      'Zusammenfassung und Verlauf einer Messung, auch während sie läuft';
+
+  @override
+  String get mcpToolMeasurementExport => 'Messung: Export';
+
+  @override
+  String get mcpToolMeasurementExportHint =>
+      'Speichert eine Messung als neue CSV- oder JSON-Datei in Dokumente/GlassTask';
+
+  @override
   String get searchShortcut => 'Prozesse suchen';
 
   @override
@@ -2567,11 +2595,18 @@ class AppLocalizationsDe extends AppLocalizations {
   String get networkCombined => 'Zusammen';
 
   @override
+  String get networkPhysicalAdapters => 'Physische Adapter';
+
+  @override
+  String get networkVirtualHint =>
+      'Virtuelle Adapter (etwa von WSL, einer virtuellen Maschine oder einem VPN) zählen nicht zur Summe: Ihr Verkehr läuft entweder auch über einen physischen Adapter und würde doppelt zählen, oder er bleibt auf diesem Computer.';
+
+  @override
   String get networkSplit => 'Pro Adapter';
 
   @override
   String get networkSplitHint =>
-      'Alle Adapter in einem Diagramm oder jeder in einem eigenen. Die blasse Fläche dahinter ist die Summe aller Adapter.';
+      'Alle Adapter in einem Diagramm oder jeder in einem eigenen. Die blasse Fläche dahinter ist die Summe aller physischen Adapter.';
 
   @override
   String get networkSplitOne => 'Es gibt nur einen Adapter.';

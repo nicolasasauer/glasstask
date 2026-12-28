@@ -3,10 +3,12 @@
 //! `tools/list` and `tools/call`.
 
 use std::path::PathBuf;
+use std::sync::Arc;
 
 use serde_json::{json, Value};
 use tm_core::mcp::{McpAccess, McpSettings};
 
+use crate::measurement::Measurements;
 use crate::tools::{self, Context};
 
 /// Protocol versions this server speaks, newest first.
@@ -17,31 +19,50 @@ They read what the computer is doing now (CPU, memory, disks, network, GPU, proc
 what it was doing earlier (a local history with notable events). They change nothing, except \
 add_note, which puts a note into that history (only offered if the user allowed it). Start \
 with system_overview; use history, events and processes_at for questions like 'why was my \
-computer slow ten minutes ago?'. Times are UTC (ISO 8601) with seconds_ago for orientation. \
+computer slow ten minutes ago?'. To measure one program (a game, a build) over a while, use \
+measurement_start, let the user do what is to be measured, then measurement_stop and, if a \
+file is wanted, measurement_export. Measurements carry local times with their UTC offset; \
+all other times are UTC (ISO 8601) with seconds_ago for orientation. \
 The user chooses in the app's settings which tools are available.";
+
+/// Reads the user's current settings; a running measurement asks too.
+type Settings = Arc<dyn Fn() -> McpSettings + Send + Sync>;
 
 /// Answers MCP requests.
 pub struct Server {
     ctx: Context,
-    settings: Box<dyn Fn() -> McpSettings>,
+    settings: Settings,
 }
 
 impl Server {
     /// A server that reads the settings the app saved, before every request.
     pub fn new() -> Self {
         Self::with(
-            Box::new(tm_core::mcp::load),
+            Arc::new(tm_core::mcp::load),
             Some(tm_core::agent::history_dir(&tm_core::agent::data_dir())),
+            tm_core::export::documents_dir().map(|d| d.join("GlassTask")),
         )
     }
 
-    /// A server with the given settings source and background-service
-    /// history (for tests).
-    pub fn with(settings: Box<dyn Fn() -> McpSettings>, agent_history: Option<PathBuf>) -> Self {
+    /// A server with the given settings source, background-service history
+    /// and folder for exports (for tests).
+    pub fn with(
+        settings: Settings,
+        agent_history: Option<PathBuf>,
+        exports: Option<PathBuf>,
+    ) -> Self {
+        let source = settings.clone();
+        let allowed = Arc::new(move || source().allows("measurement_start"));
         Self {
-            ctx: Context::new(agent_history),
+            ctx: Context::new(agent_history, Measurements::new(allowed, exports)),
             settings,
         }
+    }
+
+    /// The assistant is gone: ends a running measurement and keeps it.
+    pub fn close(&mut self) {
+        let settings = (self.settings)();
+        self.ctx.close(&settings);
     }
 
     /// Handles one line of input; returns the line to answer, if any
@@ -181,7 +202,7 @@ mod tests {
     }
 
     fn server(settings: McpSettings) -> Server {
-        Server::with(Box::new(move || settings.clone()), None)
+        Server::with(Arc::new(move || settings.clone()), None, None)
     }
 
     fn call(s: &mut Server, method: &str, params: Value) -> Value {
@@ -250,7 +271,10 @@ mod tests {
             .collect();
         assert_eq!(names, tm_core::mcp::READ_TOOLS);
         for t in all["result"]["tools"].as_array().unwrap() {
-            assert_eq!(t["annotations"]["readOnlyHint"], true, "{}", t["name"]);
+            // Only an export writes something: a new file.
+            let reads = t["name"] != "measurement_export";
+            assert_eq!(t["annotations"]["readOnlyHint"], reads, "{}", t["name"]);
+            assert_eq!(t["annotations"]["destructiveHint"], false, "{}", t["name"]);
             assert_eq!(t["inputSchema"]["type"], "object", "{}", t["name"]);
         }
 
