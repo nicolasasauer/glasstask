@@ -3,12 +3,17 @@
 //! limited by the GPU?" and "is the video decoded in hardware?".
 //!
 //! - Windows: performance counters (`GPU Engine`, `GPU Adapter Memory`), the
-//!   same source as the Windows Task Manager; adapter names and memory sizes
-//!   from the graphics kernel (D3DKMT).
+//!   same source as the Windows Task Manager; graphics memory per process
+//!   from `GPU Process Memory`; adapter names and memory sizes from the
+//!   graphics kernel (D3DKMT).
 //! - Linux: the DRM client statistics in `/proc/<pid>/fdinfo` (amdgpu, i915,
-//!   xe), which also give GPU usage per process, and VRAM from sysfs
+//!   xe), which also give GPU usage and memory per process, and VRAM from sysfs
 //!   (amdgpu). Drivers without these statistics (e.g. NVIDIA's) are listed
 //!   without engine data.
+//!
+//! Temperatures, clocks, power draw and the fan ([`GpuTelemetry`]) come from
+//! the driver: on Windows through the graphics kernel and, for AMD cards,
+//! the driver's own library (see `adlx.rs`); on Linux through hwmon.
 
 use std::collections::{BTreeMap, HashMap};
 
@@ -72,6 +77,70 @@ pub struct GpuEngine {
     pub percent: f32,
 }
 
+/// What a graphics card reports about itself at one moment. `None` means
+/// the driver doesn't report the value – never shown as 0.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct GpuTelemetry {
+    /// The usual GPU temperature (AMD: "edge").
+    pub celsius: Option<f32>,
+    /// The hottest spot on the chip (AMD: "junction"); decides when the
+    /// card slows down.
+    pub hotspot_celsius: Option<f32>,
+    /// `Some(0)` for a fan that stands still (most cards stop their fans
+    /// when idle).
+    pub fan_rpm: Option<u32>,
+    /// The current clock of the 3D engine and of the graphics memory;
+    /// `Some(0)` for a card that sleeps because it has nothing to do.
+    pub clock_mhz: Option<u32>,
+    pub memory_clock_mhz: Option<u32>,
+    /// Power draw of the GPU chip alone, in watts; `None` for graphics
+    /// built into a processor, which only know the whole processor's.
+    pub chip_watts: Option<f32>,
+    /// Power draw of the whole card, in watts.
+    pub board_watts: Option<f32>,
+}
+
+impl GpuTelemetry {
+    /// The power draw to show: the whole card's where known, else the
+    /// chip's. A card always reports the same ones, so a line of it
+    /// doesn't jump between the two.
+    pub fn watts(&self) -> Option<f32> {
+        self.board_watts.or(self.chip_watts)
+    }
+
+    /// Takes the values missing here from `other`.
+    #[cfg_attr(not(windows), allow(dead_code))]
+    fn or(self, other: Self) -> Self {
+        Self {
+            celsius: self.celsius.or(other.celsius),
+            hotspot_celsius: self.hotspot_celsius.or(other.hotspot_celsius),
+            fan_rpm: self.fan_rpm.or(other.fan_rpm),
+            clock_mhz: self.clock_mhz.or(other.clock_mhz),
+            memory_clock_mhz: self.memory_clock_mhz.or(other.memory_clock_mhz),
+            chip_watts: self.chip_watts.or(other.chip_watts),
+            board_watts: self.board_watts.or(other.board_watts),
+        }
+    }
+}
+
+/// A believable temperature; drivers send 0 (or worse) for "unknown".
+fn plausible_celsius(c: f64) -> Option<f32> {
+    (1.0..=150.0).contains(&c).then_some(c as f32)
+}
+
+/// A believable power draw: a running card never draws exactly nothing.
+fn plausible_watts(w: f64) -> Option<f32> {
+    (w > 0.0 && w < 3000.0).then_some(w as f32)
+}
+
+/// A clock in MHz from Hz as Windows' graphics kernel gives it, where 0
+/// means "not reported".
+#[cfg_attr(not(windows), allow(dead_code))]
+fn mhz_of(hz: u64) -> Option<u32> {
+    let mhz = hz / 1_000_000;
+    (1..=50_000).contains(&mhz).then_some(mhz as u32)
+}
+
 /// One graphics adapter, averaged since the previous reading.
 #[derive(Debug, Clone, PartialEq)]
 pub struct GpuSnapshot {
@@ -88,6 +157,8 @@ pub struct GpuSnapshot {
     /// System memory the GPU uses, in bytes.
     pub shared_used: Option<u64>,
     pub shared_total: Option<u64>,
+    /// Temperatures, fan, clocks and power draw.
+    pub telemetry: GpuTelemetry,
 }
 
 impl GpuSnapshot {
@@ -105,6 +176,26 @@ pub struct GpuReading {
     /// GPU usage per process (0–100), where it is not already available
     /// from the process list (Linux).
     pub per_process: HashMap<u32, f32>,
+    /// Windows: the cards' temperature and fan for the sensors, so they
+    /// aren't asked for twice; `None` elsewhere.
+    #[cfg_attr(not(windows), allow(dead_code))]
+    pub(crate) sensors: Option<Vec<GpuSensors>>,
+    /// Graphics memory per process, over all adapters.
+    pub memory_per_process: HashMap<u32, GpuMemory>,
+    /// Whether a process missing from [`Self::memory_per_process`] uses no
+    /// graphics memory (Windows reports every process) rather than being
+    /// unknown (Linux: other users' processes, drivers that don't say).
+    pub memory_covers_all: bool,
+}
+
+/// Graphics memory one process uses, in bytes.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct GpuMemory {
+    /// On the graphics card ("VRAM").
+    pub dedicated: u64,
+    /// Main memory the GPU uses: when the card's own runs out, for data on
+    /// its way to the card, and on integrated graphics.
+    pub shared: u64,
 }
 
 /// Reads [`GpuReading`]s; usage is averaged since the previous reading (or
@@ -184,6 +275,47 @@ fn parse_adapter_instance(name: &str) -> Option<String> {
     Some(rest[..end].to_ascii_lowercase())
 }
 
+/// Graphics memory per process from the Windows `GPU Process Memory`
+/// counters (instances such as `pid_1234_luid_0x00000000_0x0000C3B7_phys_0`),
+/// added up over the adapters in `used`, which maps an adapter's LUID to the
+/// dedicated memory in use on it. Other adapters (software renderers) are
+/// left out: their "graphics memory" is ordinary memory.
+///
+/// Windows is known to let the dedicated figure of a process grow each time
+/// the program frees and takes its memory again (Microsoft KB 4490156), while
+/// the adapter's own figure stays right. No process can use more than is in
+/// use on the card, so that is the upper limit here.
+#[cfg_attr(not(windows), allow(dead_code))]
+fn process_memory(
+    dedicated: &[(String, f64)],
+    shared: &[(String, f64)],
+    used: &HashMap<String, Option<u64>>,
+) -> HashMap<u32, GpuMemory> {
+    // Per process and adapter first (an adapter can have several parts).
+    let mut by_adapter: HashMap<(u32, String), GpuMemory> = HashMap::new();
+    let mut add = |values: &[(String, f64)], field: fn(&mut GpuMemory) -> &mut u64| {
+        for (instance, v) in values {
+            let (Some(pid), Some(luid)) = (engine_pid(instance), parse_adapter_instance(instance))
+            else {
+                continue;
+            };
+            if used.contains_key(&luid) {
+                *field(by_adapter.entry((pid, luid)).or_default()) += v.max(0.0) as u64;
+            }
+        }
+    };
+    add(dedicated, |m| &mut m.dedicated);
+    add(shared, |m| &mut m.shared);
+    let mut out: HashMap<u32, GpuMemory> = HashMap::new();
+    for ((pid, luid), m) in by_adapter {
+        let limit = used.get(&luid).copied().flatten().unwrap_or(u64::MAX);
+        let total = out.entry(pid).or_default();
+        total.dedicated += m.dedicated.min(limit);
+        total.shared += m.shared;
+    }
+    out
+}
+
 /// Per-engine counters of one DRM client, from its fdinfo.
 #[derive(Debug, Clone, Default, PartialEq)]
 #[cfg_attr(not(target_os = "linux"), allow(dead_code))]
@@ -196,6 +328,38 @@ struct DrmClient {
     capacity: HashMap<String, u32>,
     /// (busy cycles, total cycles) per engine class (xe driver).
     cycles: HashMap<String, (u64, u64)>,
+    /// Memory the client's buffers occupy; `None` if the driver doesn't say.
+    memory: Option<GpuMemory>,
+}
+
+/// Bytes of a DRM memory value such as `1234 KiB` (bytes without a unit).
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+fn drm_bytes(value: &str) -> Option<u64> {
+    let mut parts = value.split_whitespace();
+    let n: u64 = parts.next()?.parse().ok()?;
+    n.checked_mul(match parts.next() {
+        None => 1,
+        Some("KiB") => 1 << 10,
+        Some("MiB") => 1 << 20,
+        Some(_) => return None,
+    })
+}
+
+/// Adds up a DRM client's memory regions: `vram…` and `local…` are on the
+/// card, `gtt` and `system…` are main memory the GPU can reach. Others
+/// (amdgpu's `cpu`: moved out of the GPU's reach) don't count.
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+fn drm_memory(regions: &HashMap<String, u64>) -> Option<GpuMemory> {
+    let mut sum: Option<GpuMemory> = None;
+    for (region, bytes) in regions {
+        let name = region.strip_prefix("stolen-").unwrap_or(region);
+        if name.starts_with("vram") || name.starts_with("local") {
+            sum.get_or_insert_default().dedicated += bytes;
+        } else if name.starts_with("gtt") || name.starts_with("system") {
+            sum.get_or_insert_default().shared += bytes;
+        }
+    }
+    sum
 }
 
 #[cfg_attr(not(target_os = "linux"), allow(dead_code))]
@@ -203,6 +367,10 @@ fn parse_fdinfo(text: &str) -> Option<DrmClient> {
     let mut c = DrmClient::default();
     let mut id = None;
     let mut total_cycles: HashMap<String, u64> = HashMap::new();
+    let mut resident: HashMap<String, u64> = HashMap::new();
+    // Older amdgpu drivers call the same figure `drm-memory-…`; newer ones
+    // write both.
+    let mut resident_old: HashMap<String, u64> = HashMap::new();
     for line in text.lines() {
         let Some((key, value)) = line.split_once(':') else {
             continue;
@@ -225,6 +393,14 @@ fn parse_fdinfo(text: &str) -> Option<DrmClient> {
             if let Some(n) = number() {
                 total_cycles.insert(engine.to_owned(), n);
             }
+        } else if let Some(region) = key.strip_prefix("drm-resident-") {
+            if let Some(n) = drm_bytes(value) {
+                resident.insert(region.to_owned(), n);
+            }
+        } else if let Some(region) = key.strip_prefix("drm-memory-") {
+            if let Some(n) = drm_bytes(value) {
+                resident_old.insert(region.to_owned(), n);
+            }
         } else if let Some(engine) = key.strip_prefix("drm-cycles-") {
             if let Some(n) = number() {
                 c.cycles.insert(engine.to_owned(), (n, 0));
@@ -236,6 +412,7 @@ fn parse_fdinfo(text: &str) -> Option<DrmClient> {
             e.1 = total;
         }
     }
+    c.memory = drm_memory(&resident).or_else(|| drm_memory(&resident_old));
     c.id = id?;
     (!c.pdev.is_empty()).then_some(c)
 }
@@ -334,10 +511,76 @@ fn limit_celsius(v: u32) -> Option<f32> {
 #[cfg(windows)]
 pub(crate) use imp::sensors as gpu_sensors;
 
+/// What the hwmon chip of the graphics card at `device` (its folder in
+/// sysfs) reports. The kernel names the values: amdgpu's are `edge` and
+/// `junction` (temperatures), `sclk` and `mclk` (clocks) and `PPT` (power);
+/// other drivers have an unnamed first temperature.
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+fn hwmon_telemetry(device: &std::path::Path) -> GpuTelemetry {
+    let Some(dir) = std::fs::read_dir(device.join("hwmon"))
+        .ok()
+        .and_then(|mut d| d.next()?.ok())
+        .map(|e| e.path())
+    else {
+        return GpuTelemetry::default();
+    };
+    let text = |file: String| {
+        std::fs::read_to_string(dir.join(file))
+            .ok()
+            .map(|s| s.trim().to_owned())
+    };
+    let number = |file: String| text(file)?.parse::<f64>().ok();
+    // The input of `kind` (temp, freq) labelled `label`.
+    let labelled = |kind: &str, label: &str| {
+        (1..=4)
+            .find(|n| text(format!("{kind}{n}_label")).as_deref() == Some(label))
+            .and_then(|n| number(format!("{kind}{n}_input")))
+    };
+    let celsius = |milli: f64| plausible_celsius(milli / 1000.0);
+    let mhz = |hz: f64| (0.0..5e10).contains(&hz).then_some((hz / 1e6) as u32);
+    let celsius_of_edge = labelled("temp", "edge");
+    GpuTelemetry {
+        celsius: celsius_of_edge
+            .or_else(|| {
+                text("temp1_label".into())
+                    .is_none()
+                    .then(|| number("temp1_input".into()))
+                    .flatten()
+            })
+            .and_then(celsius),
+        hotspot_celsius: labelled("temp", "junction").and_then(celsius),
+        fan_rpm: number("fan1_input".into())
+            .filter(|r| (0.0..60_000.0).contains(r))
+            .map(|r| r as u32),
+        clock_mhz: labelled("freq", "sclk").and_then(mhz),
+        memory_clock_mhz: labelled("freq", "mclk").and_then(mhz),
+        // Microwatts; averaged by older drivers, the moment's by newer.
+        // amdgpu gives built-in graphics no power limit, and what it calls
+        // their power is the whole processor's.
+        chip_watts: (celsius_of_edge.is_none() || dir.join("power1_cap").exists())
+            .then(|| number("power1_average".into()).or_else(|| number("power1_input".into())))
+            .flatten()
+            .and_then(|uw| plausible_watts(uw / 1e6)),
+        board_watts: None,
+    }
+}
+
+/// The vendor library's values for the adapter `name`. The two list the
+/// cards apart, so they are matched by name; with two cards of the same
+/// name nothing tells which is which, and neither gets values.
+#[cfg_attr(not(windows), allow(dead_code))]
+fn only_named<'a, T>(all: &'a [T], name: &str, name_of: impl Fn(&T) -> &str) -> Option<&'a T> {
+    let mut same = all
+        .iter()
+        .filter(|t| name_of(t).trim().eq_ignore_ascii_case(name.trim()));
+    let first = same.next()?;
+    same.next().is_none().then_some(first)
+}
+
 #[cfg(target_os = "linux")]
 mod imp {
     use super::{by_kind, client_usage, parse_fdinfo, DrmClient, GpuEngineKind, GpuReading};
-    use super::{GpuEngineKind as K, GpuSnapshot};
+    use super::{GpuEngineKind as K, GpuMemory, GpuSnapshot};
     use std::collections::{BTreeSet, HashMap};
     use std::path::{Path, PathBuf};
     use std::time::Instant;
@@ -411,6 +654,15 @@ mod imp {
                 *p = p.max((share * 100.0).clamp(0.0, 100.0) as f32);
             }
 
+            let mut memory_per_process: HashMap<u32, GpuMemory> = HashMap::new();
+            for (pid, client) in current.values() {
+                if let Some(m) = client.memory {
+                    let sum = memory_per_process.entry(*pid).or_default();
+                    sum.dedicated += m.dedicated;
+                    sum.shared += m.shared;
+                }
+            }
+
             let gpus = self
                 .devices
                 .iter_mut()
@@ -440,10 +692,17 @@ mod imp {
                         dedicated_total: read("mem_info_vram_total"),
                         shared_used: read("mem_info_gtt_used"),
                         shared_total: read("mem_info_gtt_total"),
+                        telemetry: super::hwmon_telemetry(&d.sysfs),
                     }
                 })
                 .collect();
-            GpuReading { gpus, per_process }
+            GpuReading {
+                gpus,
+                per_process,
+                sensors: None,
+                memory_per_process,
+                memory_covers_all: false,
+            }
         }
     }
 
@@ -557,9 +816,10 @@ mod imp {
 #[cfg(windows)]
 mod imp {
     use super::{
-        by_kind, engine_pid, parse_adapter_instance, parse_engine_instance, GpuEngineKind,
+        by_kind, engine_pid, parse_adapter_instance, parse_engine_instance, process_memory,
+        GpuEngineKind,
     };
-    use super::{GpuReading, GpuSnapshot};
+    use super::{GpuReading, GpuSnapshot, GpuTelemetry};
     use crate::pdh::{Counter, Query};
     use std::collections::{BTreeSet, HashMap};
 
@@ -574,30 +834,47 @@ mod imp {
     pub struct Reader {
         adapters: Vec<Adapter>,
         query: Option<(Query, Counter, Counter, Counter)>,
+        /// Dedicated and shared memory per process, in the same query.
+        process_memory: Option<(Counter, Counter)>,
     }
 
     impl Reader {
         pub fn new() -> Self {
+            let mut process_memory = None;
             let query = Query::open().and_then(|q| {
                 let engines = q.add("\\GPU Engine(*)\\Utilization Percentage")?;
                 let dedicated = q.add("\\GPU Adapter Memory(*)\\Dedicated Usage")?;
                 let shared = q.add("\\GPU Adapter Memory(*)\\Shared Usage")?;
+                // Windows 10 has them since version 1709.
+                process_memory = q
+                    .add("\\GPU Process Memory(*)\\Dedicated Usage")
+                    .zip(q.add("\\GPU Process Memory(*)\\Shared Usage"));
                 q.collect(); // baseline
                 Some((q, engines, dedicated, shared))
             });
             Self {
                 adapters: adapters(),
                 query,
+                process_memory,
             }
         }
 
         pub fn read(&mut self) -> GpuReading {
+            let perf = adapter_perf();
+            let sensors = Some(sensors_of(&perf));
             let Some((q, engines, dedicated, shared)) = &self.query else {
-                return GpuReading::default();
+                return GpuReading {
+                    sensors,
+                    ..GpuReading::default()
+                };
             };
             if !q.collect() {
-                return GpuReading::default();
+                return GpuReading {
+                    sensors,
+                    ..GpuReading::default()
+                };
             }
+            let vendor = crate::adlx::read();
             // Each engine's usage is reported per process: add them up.
             let mut per_engine: HashMap<(String, String), (GpuEngineKind, f64)> = HashMap::new();
             // Per process and engine: a process's usage is its busiest
@@ -635,6 +912,20 @@ mod imp {
             let dedicated = memory(*dedicated);
             let shared = memory(*shared);
 
+            let used: HashMap<String, Option<u64>> = self
+                .adapters
+                .iter()
+                .map(|a| (a.luid.clone(), dedicated.get(&a.luid).copied()))
+                .collect();
+            let (per_dedicated, per_shared) = self
+                .process_memory
+                .map(|(d, s)| (q.array(d), q.array(s)))
+                .unwrap_or_default();
+            let memory_per_process = process_memory(&per_dedicated, &per_shared, &used);
+            // Without a single process on a hardware adapter, the counters
+            // say nothing: unknown, not 0.
+            let memory_covers_all = !memory_per_process.is_empty();
+
             // Counters of adapters the kernel doesn't list as hardware
             // (software renderers, remote display adapters) are left out:
             // they have no name or memory to show. Their processes still
@@ -658,19 +949,27 @@ mod imp {
                         dedicated_total: a.dedicated_total,
                         shared_used: shared.get(&a.luid).copied(),
                         shared_total: a.shared_total,
+                        telemetry: telemetry(&a.luid, &a.name, &perf, &vendor),
                     }
                 })
                 .collect();
-            GpuReading { gpus, per_process }
+            GpuReading {
+                gpus,
+                per_process,
+                sensors,
+                memory_per_process,
+                memory_covers_all,
+            }
         }
     }
 
     use windows_sys::Wdk::Graphics::Direct3D::{
         D3DKMTCloseAdapter, D3DKMTEnumAdapters2, D3DKMTQueryAdapterInfo, D3DKMT_ADAPTERINFO,
         D3DKMT_ADAPTERREGISTRYINFO, D3DKMT_ADAPTER_PERFDATA, D3DKMT_ADAPTER_PERFDATACAPS,
-        D3DKMT_CLOSEADAPTER, D3DKMT_ENUMADAPTERS2, D3DKMT_QUERYADAPTERINFO, D3DKMT_SEGMENTSIZEINFO,
-        KMTQAITYPE_ADAPTERPERFDATA, KMTQAITYPE_ADAPTERPERFDATA_CAPS,
-        KMTQAITYPE_ADAPTERREGISTRYINFO, KMTQAITYPE_GETSEGMENTSIZE, KMTQUERYADAPTERINFOTYPE,
+        D3DKMT_CLOSEADAPTER, D3DKMT_ENUMADAPTERS2, D3DKMT_NODE_PERFDATA, D3DKMT_QUERYADAPTERINFO,
+        D3DKMT_SEGMENTSIZEINFO, KMTQAITYPE_ADAPTERPERFDATA, KMTQAITYPE_ADAPTERPERFDATA_CAPS,
+        KMTQAITYPE_ADAPTERREGISTRYINFO, KMTQAITYPE_GETSEGMENTSIZE, KMTQAITYPE_NODEPERFDATA,
+        KMTQUERYADAPTERINFOTYPE,
     };
 
     /// One hardware adapter, open while [`for_each_adapter`] runs its
@@ -771,35 +1070,91 @@ mod imp {
         adapters
     }
 
-    /// Temperature and fan of each graphics card, as the driver reports
-    /// them to Windows (what the Task Manager shows): readable by any user,
-    /// for drivers of WDDM 2.4 and newer. Adapters that report neither are
-    /// left out.
-    pub(crate) fn sensors() -> Vec<super::GpuSensors> {
+    /// What the driver reports about one adapter to Windows.
+    struct Perf {
+        luid: String,
+        name: String,
+        raw: super::RawGpuPerf,
+        clock_mhz: Option<u32>,
+        memory_clock_mhz: Option<u32>,
+    }
+
+    /// The driver's performance data of each adapter, as the Task Manager
+    /// reads it: readable by any user, for drivers of WDDM 2.4 and newer.
+    fn adapter_perf() -> Vec<Perf> {
         let mut out = Vec::new();
         for_each_adapter(|a| {
             // SAFETY: the types match their query kinds; physical adapter 0
-            // (the zeroed index) is the card itself.
+            // (the zeroed index) is the card itself, and node 0 its 3D
+            // engine.
             let perf: Option<D3DKMT_ADAPTER_PERFDATA> =
                 unsafe { a.query(KMTQAITYPE_ADAPTERPERFDATA) };
+            let Some(perf) = perf else { return };
             let caps: Option<D3DKMT_ADAPTER_PERFDATACAPS> =
                 unsafe { a.query(KMTQAITYPE_ADAPTERPERFDATA_CAPS) };
-            let Some(perf) = perf else { return };
-            let reading = super::gpu_sensors_of(
-                &a.name,
-                super::RawGpuPerf {
+            let node: Option<D3DKMT_NODE_PERFDATA> = unsafe { a.query(KMTQAITYPE_NODEPERFDATA) };
+            out.push(Perf {
+                luid: a.luid.clone(),
+                name: a.name.clone(),
+                raw: super::RawGpuPerf {
                     deci_celsius: perf.Temperature,
                     fan_rpm: perf.FanRPM,
                     max_fan_rpm: caps.map_or(0, |c| c.MaxFanRPM),
                     max_limit: caps.map_or(0, |c| c.TemperatureMax),
                     warning_limit: caps.map_or(0, |c| c.TemperatureWarning),
                 },
-            );
-            if let Some(r) = reading {
-                out.push(r);
-            }
+                clock_mhz: node.and_then(|n| super::mhz_of(n.Frequency)),
+                memory_clock_mhz: super::mhz_of(perf.MemoryFrequency),
+            });
         });
         out
+    }
+
+    /// Temperature and fan of each graphics card; adapters that report
+    /// neither are left out.
+    fn sensors_of(perf: &[Perf]) -> Vec<super::GpuSensors> {
+        perf.iter()
+            .filter_map(|p| super::gpu_sensors_of(&p.name, p.raw))
+            .collect()
+    }
+
+    pub(crate) fn sensors() -> Vec<super::GpuSensors> {
+        sensors_of(&adapter_perf())
+    }
+
+    /// One adapter's telemetry: temperature and fan as Windows shows them
+    /// everywhere, the rest from the vendor's library first (it says what a
+    /// card supports), then from Windows.
+    fn telemetry(
+        luid: &str,
+        name: &str,
+        perf: &[Perf],
+        vendor: &[crate::adlx::Reading],
+    ) -> GpuTelemetry {
+        let windows = perf.iter().find(|p| p.luid == luid);
+        let sensors = windows.and_then(|p| super::gpu_sensors_of(&p.name, p.raw));
+        let vendor = super::only_named(vendor, name, |r| r.name.as_str())
+            .map(|r| GpuTelemetry {
+                celsius: r.celsius.and_then(super::plausible_celsius),
+                hotspot_celsius: r.hotspot_celsius.and_then(super::plausible_celsius),
+                fan_rpm: r.fan_rpm.and_then(|v| u32::try_from(v).ok()),
+                clock_mhz: r.clock_mhz.and_then(|v| u32::try_from(v).ok()),
+                memory_clock_mhz: r.memory_clock_mhz.and_then(|v| u32::try_from(v).ok()),
+                chip_watts: r.chip_watts.and_then(super::plausible_watts),
+                board_watts: r.board_watts.and_then(super::plausible_watts),
+            })
+            .unwrap_or_default();
+        GpuTelemetry {
+            celsius: sensors.as_ref().and_then(|s| s.celsius),
+            fan_rpm: sensors.as_ref().and_then(|s| s.fan_rpm),
+            ..Default::default()
+        }
+        .or(vendor)
+        .or(GpuTelemetry {
+            clock_mhz: windows.and_then(|p| p.clock_mhz),
+            memory_clock_mhz: windows.and_then(|p| p.memory_clock_mhz),
+            ..Default::default()
+        })
     }
 
     fn wide(s: &[u16]) -> String {
@@ -897,8 +1252,140 @@ mod tests {
             dedicated_total: None,
             shared_used: None,
             shared_total: None,
+            telemetry: Default::default(),
         };
         assert_eq!(gpu.usage(), Some(100.0));
+    }
+
+    /// Prints what this computer's graphics cards report and what reading
+    /// them costs, for checking on real hardware:
+    /// `cargo test -p tm-core this_computers_cards -- --ignored --nocapture`
+    #[test]
+    #[ignore = "prints this computer's readings"]
+    fn this_computers_cards() {
+        #[cfg(windows)]
+        for _ in 0..3 {
+            let start = std::time::Instant::now();
+            let vendor = crate::adlx::read();
+            println!("ADLX in {:?}: {vendor:#?}", start.elapsed());
+        }
+        #[cfg(windows)]
+        for _ in 0..3 {
+            let start = std::time::Instant::now();
+            let n = gpu_sensors().len();
+            println!("Windows' own data of {n} cards in {:?}", start.elapsed());
+        }
+        let mut reader = GpuReader::new();
+        for _ in 0..5 {
+            std::thread::sleep(std::time::Duration::from_secs(1));
+            let start = std::time::Instant::now();
+            let gpus = reader.read().gpus;
+            println!("read in {:?}:", start.elapsed());
+            for g in gpus {
+                println!("  {} ({:?} %): {:?}", g.name, g.usage(), g.telemetry);
+            }
+        }
+    }
+
+    /// A graphics card's folder in sysfs with a hwmon chip of `files`.
+    fn hwmon_card(files: &[(&str, &str)]) -> tempfile::TempDir {
+        let dir = tempfile::tempdir().unwrap();
+        let chip = dir.path().join("hwmon/hwmon3");
+        std::fs::create_dir_all(&chip).unwrap();
+        for (name, value) in files {
+            std::fs::write(chip.join(name), format!("{value}\n")).unwrap();
+        }
+        dir
+    }
+
+    #[test]
+    fn reads_temperatures_clocks_and_power_from_hwmon() {
+        let card = hwmon_card(&[
+            ("temp1_label", "edge"),
+            ("temp1_input", "61000"),
+            ("temp2_label", "junction"),
+            ("temp2_input", "78000"),
+            ("temp3_label", "mem"),
+            ("temp3_input", "70000"),
+            ("fan1_input", "0"),
+            ("freq1_label", "sclk"),
+            ("freq1_input", "2505000000"),
+            ("freq2_label", "mclk"),
+            ("freq2_input", "1124000000"),
+            ("power1_average", "143000000"),
+            ("power1_cap", "165000000"),
+        ]);
+        assert_eq!(
+            hwmon_telemetry(card.path()),
+            GpuTelemetry {
+                celsius: Some(61.0),
+                hotspot_celsius: Some(78.0),
+                // Stands still, which is not "not reported".
+                fan_rpm: Some(0),
+                clock_mhz: Some(2505),
+                memory_clock_mhz: Some(1124),
+                chip_watts: Some(143.0),
+                board_watts: None,
+            }
+        );
+    }
+
+    #[test]
+    fn built_in_graphics_dont_pass_the_processors_power_for_theirs() {
+        let built_in = hwmon_card(&[
+            ("temp1_label", "edge"),
+            ("temp1_input", "41000"),
+            ("power1_input", "88000000"),
+        ]);
+        let t = hwmon_telemetry(built_in.path());
+        assert_eq!(t.celsius, Some(41.0));
+        assert_eq!(t.watts(), None);
+    }
+
+    #[test]
+    fn missing_telemetry_is_none_not_zero() {
+        // A driver that only knows an unnamed temperature.
+        let card = hwmon_card(&[("temp1_input", "47000"), ("power1_input", "0")]);
+        assert_eq!(
+            hwmon_telemetry(card.path()),
+            GpuTelemetry {
+                celsius: Some(47.0),
+                ..Default::default()
+            }
+        );
+        let none = tempfile::tempdir().unwrap();
+        assert_eq!(hwmon_telemetry(none.path()), GpuTelemetry::default());
+        assert_eq!(plausible_celsius(0.0), None);
+        assert_eq!(plausible_watts(0.0), None);
+        assert_eq!(mhz_of(0), None);
+        assert_eq!(mhz_of(2_505_000_000), Some(2505));
+    }
+
+    #[test]
+    fn the_first_source_wins_and_the_card_comes_before_the_chip() {
+        let first = GpuTelemetry {
+            celsius: Some(50.0),
+            chip_watts: Some(90.0),
+            ..Default::default()
+        };
+        assert_eq!(first.watts(), Some(90.0));
+        let both = first.or(GpuTelemetry {
+            celsius: Some(40.0),
+            board_watts: Some(120.0),
+            ..Default::default()
+        });
+        assert_eq!(both.celsius, Some(50.0));
+        assert_eq!(both.watts(), Some(120.0));
+        assert_eq!(GpuTelemetry::default().watts(), None);
+    }
+
+    #[test]
+    fn matches_vendor_values_by_an_unambiguous_name() {
+        let cards = ["AMD Radeon RX 7600", "AMD Radeon(TM) Graphics"];
+        let find = |all: &[&'static str], name: &str| only_named(all, name, |c| c).copied();
+        assert_eq!(find(&cards, "AMD Radeon RX 7600 "), Some(cards[0]));
+        assert_eq!(find(&cards, "Other"), None);
+        assert_eq!(find(&[cards[0], cards[0]], cards[0]), None, "twins");
     }
 
     #[test]
@@ -923,6 +1410,72 @@ mod tests {
             Some(1234)
         );
         assert_eq!(engine_pid("_Total"), None);
+    }
+
+    #[test]
+    fn adds_up_graphics_memory_per_process() {
+        const CARD: &str = "luid_0x00000000_0x0000C3B7_phys_0";
+        const MB: f64 = 1024.0 * 1024.0;
+        let of = |pid: u32, adapter: &str, mb: f64| (format!("pid_{pid}_{adapter}"), mb * MB);
+        let other = "luid_0x00000000_0x0000D000_phys_0";
+        let software = "luid_0x00000000_0x0000E000_phys_0";
+        let used = HashMap::from([
+            ("0x00000000_0x0000c3b7".to_owned(), Some(4096 << 20)),
+            ("0x00000000_0x0000d000".to_owned(), None),
+        ]);
+        let memory = process_memory(
+            &[
+                of(1, CARD, 3000.0),
+                of(1, other, 100.0),
+                // More than is in use on the card: Windows counts too much.
+                of(2, CARD, 9000.0),
+                of(3, software, 50.0),
+                ("_Total".to_owned(), 1.0),
+            ],
+            &[of(1, CARD, 200.0), of(4, CARD, 10.0)],
+            &used,
+        );
+        let mb = |dedicated: u64, shared: u64| GpuMemory {
+            dedicated: dedicated << 20,
+            shared: shared << 20,
+        };
+        assert_eq!(
+            memory,
+            HashMap::from([(1, mb(3100, 200)), (2, mb(4096, 0)), (4, mb(0, 10))])
+        );
+    }
+
+    #[test]
+    fn reads_graphics_memory_from_fdinfo() {
+        let memory = |lines: &str| {
+            parse_fdinfo(&format!(
+                "drm-client-id: 3\ndrm-pdev: 0000:03:00.0\n{lines}"
+            ))
+            .expect("a DRM client")
+            .memory
+        };
+        let kib = |dedicated: u64, shared: u64| {
+            Some(GpuMemory {
+                dedicated: dedicated << 10,
+                shared: shared << 10,
+            })
+        };
+        // amdgpu writes the same figure under its old and new name.
+        assert_eq!(
+            memory(
+                "drm-memory-vram:\t2048 KiB\ndrm-memory-gtt: \t512 KiB\n\
+                 drm-memory-cpu: \t64 KiB\ndrm-total-vram:\t4096 KiB\n\
+                 drm-resident-vram:\t2048 KiB\ndrm-resident-gtt:\t512 KiB\n"
+            ),
+            kib(2048, 512)
+        );
+        assert_eq!(memory("drm-memory-vram:\t1 MiB\n"), kib(1024, 0));
+        // Intel: bytes without a unit, regions numbered.
+        assert_eq!(
+            memory("drm-resident-system0:\t1024\ndrm-resident-local0:\t2 KiB\n"),
+            kib(2, 1)
+        );
+        assert_eq!(memory("drm-engine-render:\t5 ns\n"), None, "unknown");
     }
 
     #[test]

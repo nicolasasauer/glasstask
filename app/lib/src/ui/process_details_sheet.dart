@@ -503,6 +503,34 @@ class _ProcessDetailsSheetState extends State<ProcessDetailsSheet> {
             ),
           ],
         ),
+        if ((p.gpuDedicatedBytes, p.gpuSharedBytes) case (
+          final dedicated?,
+          final shared?,
+        )) ...[
+          const SizedBox(height: Space.md),
+          Tooltip(
+            message: l10n.gpuMemoryHint,
+            constraints: const BoxConstraints(maxWidth: 320),
+            child: Row(
+              key: const Key('details-gpu-memory'),
+              children: [
+                Expanded(
+                  child: _ValueTile(
+                    label: l10n.gpuMemoryDedicated,
+                    value: dash(formatBytes(dedicated, locale)),
+                  ),
+                ),
+                const SizedBox(width: Space.lg),
+                Expanded(
+                  child: _ValueTile(
+                    label: l10n.gpuMemoryShared,
+                    value: dash(formatBytes(shared, locale)),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ],
       ],
     );
   }

@@ -72,8 +72,19 @@ class _Proc {
   final noise = _Noise(0);
 }
 
+/// Graphics memory of each process, by program.
+const _vram = {
+  'dwm.exe': 420 * _mib,
+  'firefox.exe': 210 * _mib,
+  'Code.exe': 160 * _mib,
+  'explorer.exe': 60 * _mib,
+};
+
 /// The scripted machine.
 class Demo {
+  /// A second graphics card, whose driver reports little about itself.
+  bool secondGpu = false;
+
   /// The sensors of second t, if the demo has any.
   SensorsSample Function(int t)? sensors;
 
@@ -322,6 +333,8 @@ class Demo {
           swapBytes: p.name == 'firefox.exe' ? 40 * _mib : 2 * _mib,
           netReceivedBytesPerSec: networkPerProcess ? down : null,
           netSentBytesPerSec: networkPerProcess ? up : null,
+          gpuDedicatedBytes: _vram[p.name] ?? 0,
+          gpuSharedBytes: (_vram[p.name] ?? 0) ~/ 9,
         ),
       );
     }
@@ -409,7 +422,24 @@ class Demo {
           dedicatedTotalBytes: 8 * _gib,
           sharedUsedBytes: 400 * _mib,
           sharedTotalBytes: 16 * _gib,
+          hotspotCelsius: sensors == null ? null : 58 + net * 6,
+          clockMhz: sensors == null ? null : (1450 + net * 900).round(),
+          memoryClockMhz: sensors == null ? null : 2250,
+          powerWatts: sensors == null ? null : 48 + net * 40,
+          powerOfBoard: true,
         ),
+        if (secondGpu)
+          GpuSample(
+            id: 'gpu1',
+            name: 'Built-in graphics',
+            engines: [
+              GpuEngineSample(engine: GpuEngineType.graphics, percent: net),
+            ],
+            sharedUsedBytes: 310 * _mib,
+            sharedTotalBytes: 16 * _gib,
+            clockMhz: 600,
+            powerOfBoard: false,
+          ),
       ],
       processDiskAllIo: diskAllIo,
       sensors: sensors?.call(t),
@@ -581,6 +611,7 @@ Future<StreamController<SystemSample>> pumpDemo(
   int fastSeconds = 0,
   void Function(AppSettings settings)? configure,
   SensorsSample Function(int t)? sensors,
+  bool secondGpu = false,
   List<NetworkSample> Function(int t)? networks,
 }) async {
   await tester.runAsync(loadFonts);
@@ -591,6 +622,7 @@ Future<StreamController<SystemSample>> pumpDemo(
     ..networkPerProcess = networkPerProcess
     ..diskAllIo = diskAllIo
     ..sensors = sensors
+    ..secondGpu = secondGpu
     ..networks = networks;
   final stream = StreamController<SystemSample>();
   final controller = MonitorController(stream.stream);

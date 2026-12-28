@@ -210,6 +210,15 @@ pub struct GpuSample {
     pub dedicated_total_bytes: Option<i64>,
     pub shared_used_bytes: Option<i64>,
     pub shared_total_bytes: Option<i64>,
+    /// The hottest spot on the chip, in °C. The usual temperature and the
+    /// fan are among the sensors.
+    pub hotspot_celsius: Option<f32>,
+    pub clock_mhz: Option<u32>,
+    pub memory_clock_mhz: Option<u32>,
+    /// Power draw in watts: the whole card's where [`Self::power_of_board`],
+    /// else the GPU chip's alone.
+    pub power_watts: Option<f32>,
+    pub power_of_board: bool,
 }
 
 impl From<GpuSnapshot> for GpuSample {
@@ -238,6 +247,11 @@ impl From<GpuSnapshot> for GpuSample {
             dedicated_total_bytes: g.dedicated_total.map(to_i64),
             shared_used_bytes: g.shared_used.map(to_i64),
             shared_total_bytes: g.shared_total.map(to_i64),
+            hotspot_celsius: g.telemetry.hotspot_celsius,
+            clock_mhz: g.telemetry.clock_mhz,
+            memory_clock_mhz: g.telemetry.memory_clock_mhz,
+            power_watts: g.telemetry.watts(),
+            power_of_board: g.telemetry.board_watts.is_some(),
         }
     }
 }
@@ -328,6 +342,10 @@ pub struct ProcessSample {
     /// (Windows without administrator rights or the background service).
     pub net_received_bytes_per_sec: Option<i64>,
     pub net_sent_bytes_per_sec: Option<i64>,
+    /// Graphics memory in bytes: on the card ("dedicated", VRAM) and in main
+    /// memory used by the GPU ("shared"). `None` where unknown.
+    pub gpu_dedicated_bytes: Option<i64>,
+    pub gpu_shared_bytes: Option<i64>,
 }
 
 impl From<ProcessSnapshot> for ProcessSample {
@@ -346,6 +364,8 @@ impl From<ProcessSnapshot> for ProcessSample {
             swap_bytes: p.swap_bytes.map(to_i64),
             net_received_bytes_per_sec: p.net_received_bytes_per_sec.map(to_i64),
             net_sent_bytes_per_sec: p.net_sent_bytes_per_sec.map(to_i64),
+            gpu_dedicated_bytes: p.gpu_dedicated_bytes.map(to_i64),
+            gpu_shared_bytes: p.gpu_shared_bytes.map(to_i64),
         }
     }
 }

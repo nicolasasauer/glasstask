@@ -39,6 +39,7 @@ import 'disk_flow_card.dart';
 import 'app_theme.dart';
 import 'design.dart';
 import 'event_track.dart';
+import 'gpu_memory_card.dart';
 import 'live_area_chart.dart';
 import 'motion.dart';
 import 'note_dialog.dart';
@@ -1262,7 +1263,9 @@ class DashboardPageState extends State<DashboardPage> {
       ProcessMetric.cpu => formatPercentPrecise(v, locale),
       ProcessMetric.gpu => formatPercent(v, locale),
       ProcessMetric.memory ||
-      ProcessMetric.swap => formatBytes(v.round(), locale),
+      ProcessMetric.swap ||
+      ProcessMetric.gpuDedicated ||
+      ProcessMetric.gpuShared => formatBytes(v.round(), locale),
       ProcessMetric.disk ||
       ProcessMetric.diskRead ||
       ProcessMetric.diskWrite ||
@@ -1277,7 +1280,9 @@ class DashboardPageState extends State<DashboardPage> {
     ) => switch (metric) {
       ProcessMetric.cpu || ProcessMetric.gpu => (v) => processValue(metric, v),
       ProcessMetric.memory ||
-      ProcessMetric.swap => bytesFormatFor(values, locale),
+      ProcessMetric.swap ||
+      ProcessMetric.gpuDedicated ||
+      ProcessMetric.gpuShared => bytesFormatFor(values, locale),
       ProcessMetric.disk ||
       ProcessMetric.diskRead ||
       ProcessMetric.diskWrite ||
@@ -3061,6 +3066,13 @@ class DashboardPageState extends State<DashboardPage> {
           when gpus.isNotEmpty && _section == OverviewSection.gpu)
         // With the sensors of the same moment as its usage: now.
         _GpusCard(gpus: gpus, color: colors.gpu, sensors: sensors),
+      if (_section == OverviewSection.gpu &&
+          controller.processHistory.knowsGpuMemory)
+        GpuMemoryCard(
+          processes: controller.processes.value ?? const [],
+          gpus: gpus ?? const [],
+          color: colors.gpu,
+        ),
       if (_section == OverviewSection.sensors)
         SensorsCard(
           sensors: shownSensors,
@@ -3587,6 +3599,8 @@ List<ProcessContribution> _topOf(
     ProcessMetric.gpu => p.gpu ?? 0,
     ProcessMetric.netReceived => (p.netReceived ?? 0).toDouble(),
     ProcessMetric.netSent => (p.netSent ?? 0).toDouble(),
+    ProcessMetric.gpuDedicated => (p.gpuDedicated ?? 0).toDouble(),
+    ProcessMetric.gpuShared => (p.gpuShared ?? 0).toDouble(),
     // The stored lists keep read and write only added up.
     ProcessMetric.diskRead || ProcessMetric.diskWrite => 0,
   };
@@ -6500,20 +6514,18 @@ class _GpusCard extends StatelessWidget {
                   child: Text(line, style: text.bodySmall),
                 ),
               ],
-              if (cardSensors.temperatures[g.id] != null ||
-                  cardSensors.fans[g.id] != null) ...[
-                const SizedBox(height: Space.xs),
-                // About as wide as the engines above, so label and value
-                // stay in one glance on wide windows.
-                ConstrainedBox(
-                  constraints: const BoxConstraints(maxWidth: 482),
-                  child: GpuSensorRows(
-                    key: Key('gpu-sensors-${g.id}'),
-                    temperatures: cardSensors.temperatures[g.id] ?? const [],
-                    fans: cardSensors.fans[g.id] ?? const [],
-                  ),
+              const SizedBox(height: Space.xs),
+              // About as wide as the engines above, so label and value
+              // stay in one glance on wide windows.
+              ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 482),
+                child: GpuSensorRows(
+                  key: Key('gpu-sensors-${g.id}'),
+                  gpu: g,
+                  temperatures: cardSensors.temperatures[g.id] ?? const [],
+                  fans: cardSensors.fans[g.id] ?? const [],
                 ),
-              ],
+              ),
             ],
           ],
         ),

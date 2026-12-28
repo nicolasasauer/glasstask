@@ -163,7 +163,13 @@ impl SensorReader {
     }
 
     pub fn read(&mut self) -> SensorsSnapshot {
-        self.inner.read()
+        self.read_with(None)
+    }
+
+    /// As [`SensorReader::read`], with the graphics cards' sensors where
+    /// they have just been read ([`crate::GpuReading`]).
+    pub(crate) fn read_with(&mut self, gpus: Option<&[crate::gpu::GpuSensors]>) -> SensorsSnapshot {
+        self.inner.read(gpus)
     }
 }
 
@@ -532,7 +538,7 @@ mod imp {
             }
         }
 
-        pub fn read(&mut self) -> SensorsSnapshot {
+        pub fn read(&mut self, _gpus: Option<&[crate::gpu::GpuSensors]>) -> SensorsSnapshot {
             let sys = Path::new("/sys");
             let (temperatures, fans) = sysfs::temperatures_and_fans(sys);
             let (batteries, on_ac_power) = sysfs::power(sys);
@@ -584,14 +590,16 @@ mod imp {
             }
         }
 
-        pub fn read(&mut self) -> SensorsSnapshot {
+        pub fn read(&mut self, gpus: Option<&[crate::gpu::GpuSensors]>) -> SensorsSnapshot {
             let (batteries, on_ac_power) = battery::read();
             let mut temperatures = self.temperatures();
             // The board's own fans need a kernel driver on Windows; the
             // graphics cards report theirs.
             let mut fans = Vec::new();
-            let gpus = crate::gpu::gpu_sensors();
-            let (gpu_temps, gpu_fans) = super::gpu_readings(&gpus);
+            let (gpu_temps, gpu_fans) = match gpus {
+                Some(gpus) => super::gpu_readings(gpus),
+                None => super::gpu_readings(&crate::gpu::gpu_sensors()),
+            };
             temperatures.extend(gpu_temps);
             fans.extend(gpu_fans);
             temperatures.extend(self.drives.read());
@@ -1124,7 +1132,7 @@ mod imp {
             Self
         }
 
-        pub fn read(&mut self) -> SensorsSnapshot {
+        pub fn read(&mut self, _gpus: Option<&[crate::gpu::GpuSensors]>) -> SensorsSnapshot {
             SensorsSnapshot::default()
         }
     }

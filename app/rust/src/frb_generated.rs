@@ -3380,6 +3380,11 @@ impl SseDecode for crate::api::monitor::GpuSample {
         let mut var_dedicatedTotalBytes = <Option<i64>>::sse_decode(deserializer);
         let mut var_sharedUsedBytes = <Option<i64>>::sse_decode(deserializer);
         let mut var_sharedTotalBytes = <Option<i64>>::sse_decode(deserializer);
+        let mut var_hotspotCelsius = <Option<f32>>::sse_decode(deserializer);
+        let mut var_clockMhz = <Option<u32>>::sse_decode(deserializer);
+        let mut var_memoryClockMhz = <Option<u32>>::sse_decode(deserializer);
+        let mut var_powerWatts = <Option<f32>>::sse_decode(deserializer);
+        let mut var_powerOfBoard = <bool>::sse_decode(deserializer);
         return crate::api::monitor::GpuSample {
             id: var_id,
             name: var_name,
@@ -3388,6 +3393,11 @@ impl SseDecode for crate::api::monitor::GpuSample {
             dedicated_total_bytes: var_dedicatedTotalBytes,
             shared_used_bytes: var_sharedUsedBytes,
             shared_total_bytes: var_sharedTotalBytes,
+            hotspot_celsius: var_hotspotCelsius,
+            clock_mhz: var_clockMhz,
+            memory_clock_mhz: var_memoryClockMhz,
+            power_watts: var_powerWatts,
+            power_of_board: var_powerOfBoard,
         };
     }
 }
@@ -3556,6 +3566,8 @@ impl SseDecode for crate::api::history::HistoryProcess {
         let mut var_swap = <Option<i64>>::sse_decode(deserializer);
         let mut var_netReceived = <Option<i64>>::sse_decode(deserializer);
         let mut var_netSent = <Option<i64>>::sse_decode(deserializer);
+        let mut var_gpuDedicated = <Option<i64>>::sse_decode(deserializer);
+        let mut var_gpuShared = <Option<i64>>::sse_decode(deserializer);
         return crate::api::history::HistoryProcess {
             pid: var_pid,
             name: var_name,
@@ -3566,6 +3578,8 @@ impl SseDecode for crate::api::history::HistoryProcess {
             swap: var_swap,
             net_received: var_netReceived,
             net_sent: var_netSent,
+            gpu_dedicated: var_gpuDedicated,
+            gpu_shared: var_gpuShared,
         };
     }
 }
@@ -4697,6 +4711,8 @@ impl SseDecode for crate::api::monitor::ProcessSample {
         let mut var_swapBytes = <Option<i64>>::sse_decode(deserializer);
         let mut var_netReceivedBytesPerSec = <Option<i64>>::sse_decode(deserializer);
         let mut var_netSentBytesPerSec = <Option<i64>>::sse_decode(deserializer);
+        let mut var_gpuDedicatedBytes = <Option<i64>>::sse_decode(deserializer);
+        let mut var_gpuSharedBytes = <Option<i64>>::sse_decode(deserializer);
         return crate::api::monitor::ProcessSample {
             pid: var_pid,
             parent_pid: var_parentPid,
@@ -4711,6 +4727,8 @@ impl SseDecode for crate::api::monitor::ProcessSample {
             swap_bytes: var_swapBytes,
             net_received_bytes_per_sec: var_netReceivedBytesPerSec,
             net_sent_bytes_per_sec: var_netSentBytesPerSec,
+            gpu_dedicated_bytes: var_gpuDedicatedBytes,
+            gpu_shared_bytes: var_gpuSharedBytes,
         };
     }
 }
@@ -6402,6 +6420,11 @@ impl flutter_rust_bridge::IntoDart for crate::api::monitor::GpuSample {
             self.dedicated_total_bytes.into_into_dart().into_dart(),
             self.shared_used_bytes.into_into_dart().into_dart(),
             self.shared_total_bytes.into_into_dart().into_dart(),
+            self.hotspot_celsius.into_into_dart().into_dart(),
+            self.clock_mhz.into_into_dart().into_dart(),
+            self.memory_clock_mhz.into_into_dart().into_dart(),
+            self.power_watts.into_into_dart().into_dart(),
+            self.power_of_board.into_into_dart().into_dart(),
         ]
         .into_dart()
     }
@@ -6626,6 +6649,8 @@ impl flutter_rust_bridge::IntoDart for crate::api::history::HistoryProcess {
             self.swap.into_into_dart().into_dart(),
             self.net_received.into_into_dart().into_dart(),
             self.net_sent.into_into_dart().into_dart(),
+            self.gpu_dedicated.into_into_dart().into_dart(),
+            self.gpu_shared.into_into_dart().into_dart(),
         ]
         .into_dart()
     }
@@ -6948,6 +6973,8 @@ impl flutter_rust_bridge::IntoDart for crate::api::monitor::ProcessSample {
             self.swap_bytes.into_into_dart().into_dart(),
             self.net_received_bytes_per_sec.into_into_dart().into_dart(),
             self.net_sent_bytes_per_sec.into_into_dart().into_dart(),
+            self.gpu_dedicated_bytes.into_into_dart().into_dart(),
+            self.gpu_shared_bytes.into_into_dart().into_dart(),
         ]
         .into_dart()
     }
@@ -8422,6 +8449,11 @@ impl SseEncode for crate::api::monitor::GpuSample {
         <Option<i64>>::sse_encode(self.dedicated_total_bytes, serializer);
         <Option<i64>>::sse_encode(self.shared_used_bytes, serializer);
         <Option<i64>>::sse_encode(self.shared_total_bytes, serializer);
+        <Option<f32>>::sse_encode(self.hotspot_celsius, serializer);
+        <Option<u32>>::sse_encode(self.clock_mhz, serializer);
+        <Option<u32>>::sse_encode(self.memory_clock_mhz, serializer);
+        <Option<f32>>::sse_encode(self.power_watts, serializer);
+        <bool>::sse_encode(self.power_of_board, serializer);
     }
 }
 
@@ -8537,6 +8569,8 @@ impl SseEncode for crate::api::history::HistoryProcess {
         <Option<i64>>::sse_encode(self.swap, serializer);
         <Option<i64>>::sse_encode(self.net_received, serializer);
         <Option<i64>>::sse_encode(self.net_sent, serializer);
+        <Option<i64>>::sse_encode(self.gpu_dedicated, serializer);
+        <Option<i64>>::sse_encode(self.gpu_shared, serializer);
     }
 }
 
@@ -9434,6 +9468,8 @@ impl SseEncode for crate::api::monitor::ProcessSample {
         <Option<i64>>::sse_encode(self.swap_bytes, serializer);
         <Option<i64>>::sse_encode(self.net_received_bytes_per_sec, serializer);
         <Option<i64>>::sse_encode(self.net_sent_bytes_per_sec, serializer);
+        <Option<i64>>::sse_encode(self.gpu_dedicated_bytes, serializer);
+        <Option<i64>>::sse_encode(self.gpu_shared_bytes, serializer);
     }
 }
 

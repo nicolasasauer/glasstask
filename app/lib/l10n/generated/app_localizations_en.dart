@@ -323,6 +323,33 @@ class AppLocalizationsEn extends AppLocalizations {
   String get columnGpu => 'GPU';
 
   @override
+  String get columnGpuMemory => 'GPU memory';
+
+  @override
+  String get columnGpuShared => 'GPU shared';
+
+  @override
+  String get columnGpuMemoryHint =>
+      'The program\'s graphics memory. GPU memory is on the card (VRAM); shared is main memory the GPU uses for it, which is much slower – if it grows in a game, the card is probably full.';
+
+  @override
+  String gpuMemorySplit(String dedicated, String shared) {
+    return 'On the card $dedicated · Shared $shared';
+  }
+
+  @override
+  String get gpuMemoryDedicated => 'GPU memory (VRAM)';
+
+  @override
+  String get gpuMemoryShared => 'GPU memory (shared)';
+
+  @override
+  String get gpuMemoryByApp => 'Graphics memory by app';
+
+  @override
+  String get gpuMemoryNone => 'No app uses graphics memory right now.';
+
+  @override
   String perSecond(String value) {
     return '$value/s';
   }
@@ -4150,4 +4177,37 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String get mcpToolAddNoteHint =>
       'Puts a note with a time into the history (needs “Read & write”)';
+
+  @override
+  String get gpuHotspot => 'Hotspot';
+
+  @override
+  String get gpuHotspotHint =>
+      'The hottest spot on the graphics chip, usually 10–20 °C above its temperature. The card slows down when it gets too hot here.';
+
+  @override
+  String get gpuClock => 'Clock';
+
+  @override
+  String get gpuClockHint =>
+      'How fast the graphics chip runs at this moment. It drops to 0 MHz whenever the card has nothing to do, even between two frames.';
+
+  @override
+  String get gpuMemoryClock => 'Memory clock';
+
+  @override
+  String get gpuPower => 'Power draw';
+
+  @override
+  String get gpuPowerBoardHint =>
+      'What the whole graphics card draws, with memory and fans.';
+
+  @override
+  String get gpuPowerChipHint =>
+      'What the graphics chip draws. The whole card draws more; it doesn\'t report that.';
+
+  @override
+  String gpuNotAvailable(String list) {
+    return 'Not available on this card: $list.';
+  }
 }

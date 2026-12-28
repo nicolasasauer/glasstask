@@ -29,6 +29,11 @@ pub struct ProcessSnapshot {
     /// isn't known (see [`crate::process_net`]).
     pub net_received_bytes_per_sec: Option<u64>,
     pub net_sent_bytes_per_sec: Option<u64>,
+    /// Graphics memory of the process, in bytes: on the card ("dedicated",
+    /// VRAM) and in main memory used by the GPU ("shared"). `None` where it
+    /// isn't known (see [`crate::gpu::GpuMemory`]).
+    pub gpu_dedicated_bytes: Option<u64>,
+    pub gpu_shared_bytes: Option<u64>,
 }
 
 impl ProcessSnapshot {
@@ -58,6 +63,8 @@ impl ProcessSnapshot {
             swap_bytes: None,
             net_received_bytes_per_sec: None,
             net_sent_bytes_per_sec: None,
+            gpu_dedicated_bytes: None,
+            gpu_shared_bytes: None,
         }
     }
 }

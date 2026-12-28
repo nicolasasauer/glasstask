@@ -104,6 +104,10 @@ List<ProcessMetric> compareMetrics(MonitorController controller) => [
   ProcessMetric.diskRead,
   ProcessMetric.diskWrite,
   if (controller.latestGpus?.isNotEmpty ?? false) ProcessMetric.gpu,
+  if (controller.processHistory.knowsGpuMemory) ...[
+    ProcessMetric.gpuDedicated,
+    ProcessMetric.gpuShared,
+  ],
 ];
 
 String compareMetricLabel(AppLocalizations l10n, ProcessMetric metric) =>
@@ -117,6 +121,8 @@ String compareMetricLabel(AppLocalizations l10n, ProcessMetric metric) =>
       ProcessMetric.netSent => l10n.networkSent,
       ProcessMetric.diskRead => l10n.compareDiskRead,
       ProcessMetric.diskWrite => l10n.compareDiskWrite,
+      ProcessMetric.gpuDedicated => l10n.gpuMemoryDedicated,
+      ProcessMetric.gpuShared => l10n.gpuMemoryShared,
     };
 
 /// Formats a value of [metric]: percent, bytes or bytes per second.
@@ -127,7 +133,9 @@ String Function(double) compareFormat(
 ) => switch (metric) {
   ProcessMetric.cpu || ProcessMetric.gpu => (v) => formatPercent(v, locale),
   ProcessMetric.memory ||
-  ProcessMetric.swap => (v) => formatBytes(v.round(), locale),
+  ProcessMetric.swap ||
+  ProcessMetric.gpuDedicated ||
+  ProcessMetric.gpuShared => (v) => formatBytes(v.round(), locale),
   ProcessMetric.disk ||
   ProcessMetric.diskRead ||
   ProcessMetric.diskWrite ||

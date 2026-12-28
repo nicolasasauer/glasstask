@@ -557,6 +557,54 @@ abstract class AppLocalizations {
   /// **'GPU'**
   String get columnGpu;
 
+  /// Process list column: graphics memory on the card
+  ///
+  /// In en, this message translates to:
+  /// **'GPU memory'**
+  String get columnGpuMemory;
+
+  /// Process list column: main memory used by the GPU
+  ///
+  /// In en, this message translates to:
+  /// **'GPU shared'**
+  String get columnGpuShared;
+
+  /// Process list: tooltip of the graphics memory columns
+  ///
+  /// In en, this message translates to:
+  /// **'The program\'s graphics memory. GPU memory is on the card (VRAM); shared is main memory the GPU uses for it, which is much slower – if it grows in a game, the card is probably full.'**
+  String get columnGpuMemoryHint;
+
+  /// Process list: tooltip of a process's graphics memory
+  ///
+  /// In en, this message translates to:
+  /// **'On the card {dedicated} · Shared {shared}'**
+  String gpuMemorySplit(String dedicated, String shared);
+
+  /// Process details, comparison and GPU page: a program's graphics memory on the card
+  ///
+  /// In en, this message translates to:
+  /// **'GPU memory (VRAM)'**
+  String get gpuMemoryDedicated;
+
+  /// Process details, comparison and GPU page: main memory the GPU uses for a program
+  ///
+  /// In en, this message translates to:
+  /// **'GPU memory (shared)'**
+  String get gpuMemoryShared;
+
+  /// GPU page: title of the list of apps with the most graphics memory
+  ///
+  /// In en, this message translates to:
+  /// **'Graphics memory by app'**
+  String get gpuMemoryByApp;
+
+  /// GPU page: the list of apps is empty
+  ///
+  /// In en, this message translates to:
+  /// **'No app uses graphics memory right now.'**
+  String get gpuMemoryNone;
+
   /// No description provided for @perSecond.
   ///
   /// In en, this message translates to:
@@ -6261,6 +6309,60 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Puts a note with a time into the history (needs “Read & write”)'**
   String get mcpToolAddNoteHint;
+
+  /// Label: the hottest spot on a graphics chip
+  ///
+  /// In en, this message translates to:
+  /// **'Hotspot'**
+  String get gpuHotspot;
+
+  /// Tooltip of gpuHotspot
+  ///
+  /// In en, this message translates to:
+  /// **'The hottest spot on the graphics chip, usually 10–20 °C above its temperature. The card slows down when it gets too hot here.'**
+  String get gpuHotspotHint;
+
+  /// Label: a graphics chip's current clock
+  ///
+  /// In en, this message translates to:
+  /// **'Clock'**
+  String get gpuClock;
+
+  /// Tooltip of gpuClock
+  ///
+  /// In en, this message translates to:
+  /// **'How fast the graphics chip runs at this moment. It drops to 0 MHz whenever the card has nothing to do, even between two frames.'**
+  String get gpuClockHint;
+
+  /// Label: the graphics memory's current clock
+  ///
+  /// In en, this message translates to:
+  /// **'Memory clock'**
+  String get gpuMemoryClock;
+
+  /// Label: a graphics card's power draw in watts
+  ///
+  /// In en, this message translates to:
+  /// **'Power draw'**
+  String get gpuPower;
+
+  /// Tooltip of gpuPower where the whole card is measured
+  ///
+  /// In en, this message translates to:
+  /// **'What the whole graphics card draws, with memory and fans.'**
+  String get gpuPowerBoardHint;
+
+  /// Tooltip of gpuPower where only the chip is measured
+  ///
+  /// In en, this message translates to:
+  /// **'What the graphics chip draws. The whole card draws more; it doesn\'t report that.'**
+  String get gpuPowerChipHint;
+
+  /// The values a graphics card does not report, e.g. Hotspot, Clock
+  ///
+  /// In en, this message translates to:
+  /// **'Not available on this card: {list}.'**
+  String gpuNotAvailable(String list);
 }
 
 class _AppLocalizationsDelegate

@@ -184,15 +184,18 @@ List<Widget> clockRows(
   ];
 }
 
-/// A graphics card's temperature and fans, as rows under its usage: the
-/// same values "All sensors" shows, where one looks at the card.
+/// A graphics card's temperatures, clocks, power draw and fans, as rows
+/// under its usage; what the card doesn't report is named below them, so a
+/// missing value is never mistaken for a zero.
 class GpuSensorRows extends StatelessWidget {
   const GpuSensorRows({
     super.key,
+    required this.gpu,
     required this.temperatures,
     required this.fans,
   });
 
+  final GpuSample gpu;
   final List<TemperatureSample> temperatures;
   final List<FanSample> fans;
 
@@ -205,6 +208,26 @@ class GpuSensorRows extends StatelessWidget {
     for (final t in temperatures) {
       (byChip[t.chip] ??= []).add(t);
     }
+    final hotspot = gpu.hotspotCelsius;
+    // Linux lists the hotspot ("junction") among the chip's sensors, which
+    // the temperature row shows one by one.
+    final hotspotListed = temperatures.any((t) => t.label == 'junction');
+    final clock = gpu.clockMhz;
+    final memoryClock = gpu.memoryClockMhz;
+    final power = gpu.powerWatts;
+    String mhz(int v) => formatMhz(v.toDouble(), locale);
+    Widget hinted(String message, Widget child) => Tooltip(
+      message: message,
+      constraints: const BoxConstraints(maxWidth: 320),
+      child: child,
+    );
+    final missing = [
+      if (temperatures.isEmpty) l10n.sensorTemperature,
+      if (hotspot == null) l10n.gpuHotspot,
+      if (clock == null) l10n.gpuClock,
+      if (power == null) l10n.gpuPower,
+      if (fans.isEmpty) l10n.sensorFan,
+    ];
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -215,16 +238,47 @@ class GpuSensorRows extends StatelessWidget {
                 : l10n.sensorTemperature,
             sensors: sensors,
           ),
+        if (hotspot != null && !hotspotListed)
+          hinted(
+            l10n.gpuHotspotHint,
+            SensorValueRow(
+              label: l10n.gpuHotspot,
+              value: formatCelsius(hotspot, locale),
+            ),
+          ),
+        if (clock != null)
+          hinted(
+            l10n.gpuClockHint,
+            SensorValueRow(label: l10n.gpuClock, value: mhz(clock)),
+          ),
+        if (memoryClock != null)
+          SensorValueRow(label: l10n.gpuMemoryClock, value: mhz(memoryClock)),
+        if (power != null)
+          hinted(
+            gpu.powerOfBoard ? l10n.gpuPowerBoardHint : l10n.gpuPowerChipHint,
+            SensorValueRow(
+              label: l10n.gpuPower,
+              value: formatWatts(power, locale),
+            ),
+          ),
         for (final f in fans)
-          Tooltip(
-            // A fan at rest is the card's fan stop, not a fault.
-            message: l10n.fansHint,
-            constraints: const BoxConstraints(maxWidth: 320),
-            child: SensorValueRow(
+          // A fan at rest is the card's fan stop, not a fault.
+          hinted(
+            l10n.fansHint,
+            SensorValueRow(
               label: fans.length > 1 ? fanLabel(l10n, f.id) : l10n.sensorFan,
               value: l10n.rpm(formatCount(f.rpm, locale)),
             ),
           ),
+        if (missing.isNotEmpty) ...[
+          const SizedBox(height: Space.xs),
+          Text(
+            l10n.gpuNotAvailable(missing.join(', ')),
+            style: Theme.of(context).textTheme.bodySmall?.copyWith(
+              color: Theme.of(context).colorScheme.onSurfaceVariant,
+            ),
+          ),
+        ],
       ],
     );
   }

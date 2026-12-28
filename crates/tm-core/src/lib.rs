@@ -4,6 +4,8 @@
 //! plain data types that any frontend (Flutter, CLI, remote agent) can use.
 
 pub mod actions;
+#[cfg(windows)]
+mod adlx;
 pub mod agent;
 pub mod autostart;
 mod capabilities;
@@ -48,7 +50,9 @@ pub use drives::{DriveReader, DriveSnapshot};
 pub use file_locks::{
     file_users, FileLockError, FileLockReport, FileUse, FileUser, MAX_FILES as FILE_LOCK_MAX_FILES,
 };
-pub use gpu::{GpuEngine, GpuEngineKind, GpuReader, GpuReading, GpuSnapshot};
+pub use gpu::{
+    GpuEngine, GpuEngineKind, GpuMemory, GpuReader, GpuReading, GpuSnapshot, GpuTelemetry,
+};
 pub use history::History;
 pub use history_store::{HistoryRecorder, HistoryStore, Record, Retention};
 pub use network::{network_total, NetworkReader, NetworkSnapshot};

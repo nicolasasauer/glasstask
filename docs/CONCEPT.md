@@ -339,6 +339,7 @@ Status: based on research and experience. Every row will be confirmed with a pro
 | **Bandwidth per process** | ❌ (✅ when the app runs as admin) | ✅ (ETW) | ⚠️ own processes, TCP only | ⚠️ all processes, TCP only (eBPF planned for UDP/QUIC) |
 | GPU usage & VRAM per process | ✅ (performance counters) | ✅ | ⚠️ vendor-dependent, own processes only | ✅ vendor-dependent |
 | Temperatures, fans | ⚠️ graphics card, drives (NVMe), ACPI thermal zones; graphics card fans only¹ | ⚠️ same as without admin¹ | ✅ (hwmon, thermal zones) | ✅ |
+| Graphics card: hotspot, clocks, power draw | ✅ AMD (driver library ADLX); other cards at most the clocks | ✅ same | ✅ amdgpu (hwmon); other drivers in part | ✅ same |
 | CPU clock per core, battery (charge, power, health) | ✅ | ✅ | ✅ (cpufreq, power_supply) | ✅ |
 | End own processes / priority | ✅ | ✅ | ✅ | ✅ |
 | End other users'/elevated processes, raise priority | ❌ | ✅ | ❌ | ✅ |
@@ -354,7 +355,9 @@ as vulnerable by Microsoft Defender, and Store apps can't install drivers. Such 
 what Windows shares with every program: the graphics card's temperature and fan speed (D3DKMT adapter
 performance data, as Task Manager shows it, WDDM 2.4+ drivers), drive temperatures
 (`IOCTL_STORAGE_QUERY_PROPERTY`, temperature property; NVMe drives, SATA drives where the driver answers)
-and the ACPI thermal zones.
+and the ACPI thermal zones. An AMD card's hotspot, clocks and power draw come from the library its driver
+installs (ADLX, `amdadlx64.dll`, loaded from the system folder only). A value a card doesn't report is shown
+as not available, over MCP as `null` and in `not_available`, never as 0.
 
 **In short:** Without admin rights the task manager is already much better than the original (history,
 app grouping, charts, connections, GPU per app). The service additionally answers the deep "why" questions:
@@ -413,7 +416,7 @@ The Windows Task Manager samples every **1 s** by default ("Normal"); its fastes
 | CPU total, RAM, later disk/network totals | **100 ms (10 Hz)** | 10× faster |
 | CPU per core | 100 ms, displayed lightly smoothed | 10× faster |
 | Process list (enumeration is the expensive part) | 500 ms – 1 s | as fast as its fastest setting |
-| Temperatures, fans, CPU clock, battery | with the process list (1 s) | – |
+| Temperatures, fans, CPU clock, GPU clocks and power, battery | with the process list (1 s) | – |
 | Chart rendering | 60 fps (interpolated) | – |
 
 - **History keeps the full resolution:** 1 h at 100 ms = 36,000 points per series, trivial in RAM. The 7-day

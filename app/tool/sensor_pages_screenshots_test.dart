@@ -1,5 +1,5 @@
 // Renders the GPU and CPU pages with their sensors: each graphics card's
-// temperature and fan under its usage, the CPU's temperature and clock (and,
+// temperatures, clocks, power and fan under its usage, the CPU's temperature and clock (and,
 // where Windows reports no CPU temperature, the hint saying so), in English
 // and German, light and dark, wide and narrow.
 //
@@ -114,6 +114,14 @@ void main() {
       false,
     ),
     (
+      'gpu-second-card-en-light-wide',
+      'en',
+      Brightness.light,
+      const Size(1440, 900),
+      OverviewSection.gpu,
+      false,
+    ),
+    (
       'cpu-en-light-wide',
       'en',
       Brightness.light,
@@ -158,6 +166,8 @@ void main() {
           locale: Locale(lang),
           configure: (s) => s.overviewSection = section,
           sensors: (t) => _desktop(t, cpuTemperature: cpuTemp),
+          // One card with every value, one that lacks some.
+          secondGpu: name.contains('second-card'),
         );
         // The device card (or, before, the last chart) at the bottom.
         final card = find.byKey(

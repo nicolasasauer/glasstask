@@ -325,6 +325,33 @@ class AppLocalizationsDe extends AppLocalizations {
   String get columnGpu => 'GPU';
 
   @override
+  String get columnGpuMemory => 'GPU-Speicher';
+
+  @override
+  String get columnGpuShared => 'GPU gemeinsam';
+
+  @override
+  String get columnGpuMemoryHint =>
+      'Der Grafikspeicher des Programms. GPU-Speicher sitzt auf der Karte (VRAM); gemeinsam ist Arbeitsspeicher, den die GPU dafür nutzt und der deutlich langsamer ist – wächst er in einem Spiel, ist die Karte vermutlich voll.';
+
+  @override
+  String gpuMemorySplit(String dedicated, String shared) {
+    return 'Auf der Karte $dedicated · Gemeinsam $shared';
+  }
+
+  @override
+  String get gpuMemoryDedicated => 'GPU-Speicher (VRAM)';
+
+  @override
+  String get gpuMemoryShared => 'GPU-Speicher (gemeinsam)';
+
+  @override
+  String get gpuMemoryByApp => 'Grafikspeicher je App';
+
+  @override
+  String get gpuMemoryNone => 'Gerade nutzt keine App Grafikspeicher.';
+
+  @override
   String perSecond(String value) {
     return '$value/s';
   }
@@ -4172,4 +4199,37 @@ class AppLocalizationsDe extends AppLocalizations {
   @override
   String get mcpToolAddNoteHint =>
       'Schreibt eine Notiz mit Uhrzeit in den Verlauf (braucht „Lesen & Ändern“)';
+
+  @override
+  String get gpuHotspot => 'Hotspot';
+
+  @override
+  String get gpuHotspotHint =>
+      'Die heißeste Stelle auf dem Grafikchip, meist 10–20 °C über seiner Temperatur. Wird es hier zu heiß, taktet die Karte herunter.';
+
+  @override
+  String get gpuClock => 'Takt';
+
+  @override
+  String get gpuClockHint =>
+      'So schnell läuft der Grafikchip in diesem Moment. Hat die Karte nichts zu tun, fällt er auf 0 MHz, auch zwischen zwei Bildern.';
+
+  @override
+  String get gpuMemoryClock => 'Speichertakt';
+
+  @override
+  String get gpuPower => 'Leistungsaufnahme';
+
+  @override
+  String get gpuPowerBoardHint =>
+      'Was die ganze Grafikkarte verbraucht, mit Speicher und Lüftern.';
+
+  @override
+  String get gpuPowerChipHint =>
+      'Was der Grafikchip verbraucht. Die ganze Karte braucht mehr, meldet das aber nicht.';
+
+  @override
+  String gpuNotAvailable(String list) {
+    return 'Bei dieser Karte nicht verfügbar: $list.';
+  }
 }
