@@ -481,12 +481,10 @@ pub fn definitions() -> Vec<Value> {
                 "inputSchema": schema,
                 "annotations": {
                     "title": title,
-                    "readOnlyHint": !writes && name != "measurement_export",
+                    "readOnlyHint": !writes,
                     "destructiveHint": false,
-                    "idempotentHint": !writes && !matches!(
-                        name,
-                        "measurement_start" | "measurement_stop" | "measurement_export"
-                    ),
+                    "idempotentHint": !writes
+                        && !matches!(name, "measurement_start" | "measurement_stop"),
                     "openWorldHint": false,
                 },
             })

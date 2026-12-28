@@ -156,7 +156,7 @@ file or folder size), `process_bytes` (the process's share of a swap growth), `p
 ## Measurement of one program
 
 An AI assistant can measure one program – a game, a build – with the commands `measurement_start`,
-`measurement_stop` and `measurement_export` of the MCP server. The export goes to the folder `GlassTask` in your
+`measurement_stop` and `measurement_export` of the MCP server. The export needs the access level *Read and write* and goes to the folder `GlassTask` in your
 documents, always as a new file: `glasstask-measurement-game-2026-12-28_1304-1310.csv`.
 
 One row per sample (every second by default, 0.5 to 60 seconds):

@@ -14,6 +14,7 @@ mod collector;
 mod connections;
 pub mod daily_scan;
 mod drives;
+mod etw;
 pub mod export;
 pub mod file_info;
 pub mod file_journal;

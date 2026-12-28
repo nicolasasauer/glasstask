@@ -16,8 +16,9 @@ const PROTOCOL_VERSIONS: &[&str] = &["2025-06-18", "2025-03-26", "2024-11-05"];
 
 const INSTRUCTIONS: &str = "Tools of GlassTask, a task manager on this computer. \
 They read what the computer is doing now (CPU, memory, disks, network, GPU, processes) and \
-what it was doing earlier (a local history with notable events). They change nothing, except \
-add_note, which puts a note into that history (only offered if the user allowed it). Start \
+what it was doing earlier (a local history with notable events). They write nothing, except \
+add_note, which puts a note into that history, and measurement_export, which saves a \
+measurement as a new file (both only offered if the user allowed writing). Start \
 with system_overview; use history, events and processes_at for questions like 'why was my \
 computer slow ten minutes ago?'. To measure one program (a game, a build) over a while, use \
 measurement_start, let the user do what is to be measured, then measurement_stop and, if a \
@@ -136,8 +137,8 @@ impl Server {
         }
         if writes && settings.access != McpAccess::ReadWrite {
             return Ok(tool_error(&format!(
-                "The user has only allowed reading, and {name} writes to GlassTask's history. \
-                 Ask the user to choose \"Read & write\" in Settings → AI assistants."
+                "The user has only allowed reading, and {name} writes something. \
+                 Ask the user to choose \"Read and write\" in Settings → AI assistants."
             )));
         }
         if !settings.allows(name) {
@@ -271,9 +272,7 @@ mod tests {
             .collect();
         assert_eq!(names, tm_core::mcp::READ_TOOLS);
         for t in all["result"]["tools"].as_array().unwrap() {
-            // Only an export writes something: a new file.
-            let reads = t["name"] != "measurement_export";
-            assert_eq!(t["annotations"]["readOnlyHint"], reads, "{}", t["name"]);
+            assert_eq!(t["annotations"]["readOnlyHint"], true, "{}", t["name"]);
             assert_eq!(t["annotations"]["destructiveHint"], false, "{}", t["name"]);
             assert_eq!(t["inputSchema"]["type"], "object", "{}", t["name"]);
         }
@@ -307,7 +306,11 @@ mod tests {
         let r = call(&mut s, "tools/call", note.clone());
         assert_eq!(r["result"]["isError"], true);
         let text = r["result"]["content"][0]["text"].as_str().unwrap();
-        assert!(text.contains("Read & write"), "{text}");
+        assert!(text.contains("Read and write"), "{text}");
+        let export = json!({"name": "measurement_export", "arguments": {}});
+        let r = call(&mut s, "tools/call", export);
+        let text = r["result"]["content"][0]["text"].as_str().unwrap();
+        assert!(text.contains("Read and write"), "{text}");
 
         let mut s = server(settings(McpAccess::ReadWrite));
         let r = call(&mut s, "tools/list", json!({}));

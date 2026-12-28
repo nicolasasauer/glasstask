@@ -21,6 +21,9 @@ List<String> _available(McpSettingsInfo info) => [
   if (info.access == McpAccessLevel.readWrite) ...info.writeTools,
 ];
 
+/// Whether a command belongs to measuring one program.
+bool _measures(String tool) => tool.startsWith('measurement_');
+
 /// One line for the settings: how far assistants may go, and how much.
 String mcpSummary(AppLocalizations l10n, McpSettingsInfo info) {
   final available = _available(info);
@@ -157,6 +160,70 @@ class _McpDialogState extends State<McpDialog> {
     });
   }
 
+  /// Commands that belong together, with how many are allowed.
+  Widget _group({
+    required String id,
+    required IconData icon,
+    required String title,
+    required String hint,
+    required List<String> tools,
+  }) {
+    if (tools.isEmpty) return const SizedBox.shrink();
+    final l10n = AppLocalizations.of(context);
+    final theme = Theme.of(context);
+    final secondary = theme.textTheme.bodySmall?.copyWith(
+      color: theme.colorScheme.onSurfaceVariant,
+    );
+    // The whole group shares one level.
+    final usable =
+        _info.access != McpAccessLevel.off &&
+        _available(_info).contains(tools.first);
+    final allowed = tools.where((t) => !_info.disabled.contains(t)).length;
+    return ExpansionTile(
+      key: Key('mcp-group-$id'),
+      tilePadding: EdgeInsets.zero,
+      childrenPadding: EdgeInsets.zero,
+      leading: Icon(icon),
+      title: Text(title),
+      subtitle: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(hint, style: secondary),
+          Text(
+            usable
+                ? l10n.mcpCommandsCount(allowed, tools.length)
+                : _info.access == McpAccessLevel.off
+                ? l10n.mcpAccessOff
+                : l10n.mcpGroupWriteOff,
+            key: Key('mcp-group-$id-state'),
+            style: secondary?.copyWith(fontWeight: FontWeight.w600),
+          ),
+        ],
+      ),
+      children: [
+        for (final tool in tools)
+          Builder(
+            builder: (context) {
+              final (name, hint) = mcpToolLabel(l10n, tool);
+              return SwitchListTile(
+                key: Key('mcp-tool-$tool'),
+                dense: true,
+                // In line with the group's name, after its icon.
+                contentPadding: const EdgeInsetsDirectional.only(start: 40),
+                title: Text(name),
+                subtitle: Text(hint),
+                // A command that writes is off below that level.
+                value:
+                    !_info.disabled.contains(tool) &&
+                    (usable || _info.tools.contains(tool)),
+                onChanged: usable ? (value) => _toggleTool(tool, value) : null,
+              );
+            },
+          ),
+      ],
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context);
@@ -165,8 +232,6 @@ class _McpDialogState extends State<McpDialog> {
     final secondary = theme.textTheme.bodySmall?.copyWith(
       color: scheme.onSurfaceVariant,
     );
-    final available = _available(_info);
-    final allowed = available.where((t) => !_info.disabled.contains(t)).length;
     final on = _info.access != McpAccessLevel.off;
 
     Widget snippet(String id, String text) => DecoratedBox(
@@ -262,43 +327,33 @@ class _McpDialogState extends State<McpDialog> {
             ),
             const SizedBox(height: Space.xxs),
             Text(l10n.mcpWriteLater, style: secondary),
-            const SizedBox(height: Space.xs),
-            // Collapsed: most people keep every command.
-            ExpansionTile(
-              key: const Key('mcp-commands'),
-              tilePadding: EdgeInsets.zero,
-              childrenPadding: EdgeInsets.zero,
-              title: Text(l10n.mcpCommands),
-              subtitle: Text(
-                on
-                    ? l10n.mcpCommandsCount(allowed, available.length)
-                    : l10n.mcpSettingsOff,
-              ),
-              children: [
-                for (final tool in [..._info.tools, ..._info.writeTools])
-                  Builder(
-                    builder: (context) {
-                      final (name, hint) = mcpToolLabel(l10n, tool);
-                      return SwitchListTile(
-                        key: Key('mcp-tool-$tool'),
-                        dense: true,
-                        contentPadding: const EdgeInsetsDirectional.only(
-                          start: Space.lg,
-                        ),
-                        title: Text(name),
-                        subtitle: Text(hint),
-                        // A command that writes is off below that level.
-                        value:
-                            !_info.disabled.contains(tool) &&
-                            (available.contains(tool) ||
-                                _info.tools.contains(tool)),
-                        onChanged: on && available.contains(tool)
-                            ? (value) => _toggleTool(tool, value)
-                            : null,
-                      );
-                    },
-                  ),
+            const SizedBox(height: Space.lg),
+            Text(l10n.mcpCommands, style: theme.textTheme.titleSmall),
+            // Collapsed: most people keep every command. What each group
+            // may do, and whether it writes, shows without opening it.
+            _group(
+              id: 'read',
+              icon: Icons.visibility_outlined,
+              title: l10n.mcpGroupRead,
+              hint: l10n.mcpGroupReadHint,
+              tools: [
+                for (final t in _info.tools)
+                  if (!_measures(t)) t,
               ],
+            ),
+            _group(
+              id: 'measure',
+              icon: Icons.timer_outlined,
+              title: l10n.mcpGroupMeasure,
+              hint: l10n.mcpGroupMeasureHint,
+              tools: _info.tools.where(_measures).toList(),
+            ),
+            _group(
+              id: 'write',
+              icon: Icons.edit_outlined,
+              title: l10n.mcpGroupWrite,
+              hint: l10n.mcpGroupWriteHint,
+              tools: _info.writeTools,
             ),
             const SizedBox(height: Space.sm),
             Row(

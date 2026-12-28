@@ -27,6 +27,7 @@ use std::collections::HashMap;
 use std::path::Path;
 use std::time::Instant;
 
+use crate::etw::Restarts;
 use crate::thread_load::Threads;
 
 /// Bytes per second per process, averaged since the previous reading.
@@ -48,6 +49,8 @@ pub struct ProcessDiskReader {
     /// The thread list of the previous reading: a thread that read and
     /// ended since is in that one, not in the current list.
     threads_before: Threads,
+    restarts: Restarts,
+    counting: bool,
 }
 
 impl ProcessDiskReader {
@@ -58,21 +61,37 @@ impl ProcessDiskReader {
             source: imp::Source::start()?,
             last: Instant::now(),
             threads_before: Threads::new(),
+            restarts: Restarts::default(),
+            counting: true,
         })
     }
 
+    /// Whether the last [`ProcessDiskReader::read`] had a reading.
+    pub fn is_counting(&self) -> bool {
+        self.counting
+    }
+
     /// The disk traffic since the previous call (or since
-    /// [`ProcessDiskReader::new`]), `threads` the current thread list.
-    pub fn read(&mut self, threads: &Threads) -> ProcessDiskReading {
+    /// [`ProcessDiskReader::new`]), `threads` the current thread list;
+    /// `None` while nothing is counted because someone ended the source.
+    pub fn read(&mut self, threads: &Threads) -> Option<ProcessDiskReading> {
+        self.counting = self.source.is_alive();
+        if !self.counting {
+            if self.restarts.due() {
+                self.source = imp::Source::start()?;
+                self.last = Instant::now();
+            }
+            return None;
+        }
         let counted = self.source.take();
         let now = Instant::now();
         let secs = now.duration_since(self.last).as_secs_f64();
         self.last = now;
         let per_pid = per_process(counted, threads, &self.threads_before);
         self.threads_before = threads.clone();
-        ProcessDiskReading {
+        Some(ProcessDiskReading {
             per_pid: rates(per_pid, secs),
-        }
+        })
     }
 }
 
@@ -182,197 +201,63 @@ fn parse_disk_event(data: &[u8], pointer_size: usize) -> Option<(u32, u32)> {
 
 #[cfg(windows)]
 mod imp {
-    use std::sync::{Arc, Mutex};
-
     use windows_sys::core::GUID;
-    use windows_sys::Win32::Foundation::{ERROR_ALREADY_EXISTS, ERROR_SUCCESS};
     use windows_sys::Win32::System::Diagnostics::Etw::{
-        CloseTrace, ControlTraceW, OpenTraceW, ProcessTrace, StartTraceW, CONTROLTRACE_HANDLE,
-        EVENT_HEADER_FLAG_32_BIT_HEADER, EVENT_RECORD, EVENT_TRACE_CONTROL_STOP,
-        EVENT_TRACE_FLAG_DISK_IO, EVENT_TRACE_LOGFILEW, EVENT_TRACE_PROPERTIES,
-        EVENT_TRACE_REAL_TIME_MODE, EVENT_TRACE_SYSTEM_LOGGER_MODE, PROCESSTRACE_HANDLE,
-        PROCESS_TRACE_MODE_EVENT_RECORD, PROCESS_TRACE_MODE_REAL_TIME, WNODE_FLAG_TRACED_GUID,
+        CONTROLTRACE_HANDLE, EVENT_TRACE_FLAG, EVENT_TRACE_FLAG_DISK_IO,
     };
 
     use super::Counted;
+    use crate::etw::{Event, Listener, Session};
 
     /// The `DiskIo` event class of the system trace provider.
     const DISK_IO: GUID = GUID::from_u128(0x3d6fa8d4_fe05_11d0_9dda_00c04fd7ba7c);
     const READ: u8 = 10;
     const WRITE: u8 = 11;
 
-    type Shared = Arc<Mutex<Counted>>;
+    pub struct Disk;
 
-    pub struct Source {
-        counted: Shared,
-        name: Vec<u16>,
-        thread: Option<std::thread::JoinHandle<()>>,
+    /// Bytes read or written for a thread.
+    pub struct Transfer {
+        thread: u32,
+        size: u32,
+        read: bool,
     }
 
-    // SAFETY: the handles are plain numbers, usable from any thread.
-    unsafe impl Send for Source {}
+    impl Listener for Disk {
+        const KIND: &'static str = "disk";
+        const KERNEL_EVENTS: EVENT_TRACE_FLAG = EVENT_TRACE_FLAG_DISK_IO;
+        type Item = Transfer;
+        type Kept = Counted;
 
-    /// The session's name, one per program (app, service, MCP server), so a
-    /// session left behind by a crash is taken over by the next start.
-    fn session_name() -> Vec<u16> {
-        let program = std::env::current_exe()
-            .ok()
-            .and_then(|p| p.file_stem().map(|s| s.to_string_lossy().into_owned()))
-            .unwrap_or_else(|| "glasstask".into());
-        format!("GlassTask disk ({program})")
-            .encode_utf16()
-            .chain(Some(0))
-            .collect()
-    }
-
-    /// Properties with room for the session name behind them.
-    #[repr(C)]
-    struct Properties {
-        props: EVENT_TRACE_PROPERTIES,
-        name: [u16; 256],
-    }
-
-    fn properties() -> Box<Properties> {
-        // SAFETY: all-zero is a valid EVENT_TRACE_PROPERTIES.
-        let mut p: Box<Properties> = Box::new(unsafe { std::mem::zeroed() });
-        p.props.Wnode.BufferSize = std::mem::size_of::<Properties>() as u32;
-        p.props.Wnode.Flags = WNODE_FLAG_TRACED_GUID;
-        p.props.Wnode.ClientContext = 1; // QPC time stamps
-                                         // A private session of the kernel's own events (Windows 8 and
-                                         // later), so the one "NT Kernel Logger" stays free for others.
-        p.props.LogFileMode = EVENT_TRACE_REAL_TIME_MODE | EVENT_TRACE_SYSTEM_LOGGER_MODE;
-        p.props.EnableFlags = EVENT_TRACE_FLAG_DISK_IO;
-        p.props.BufferSize = 64; // KB
-        p.props.MinimumBuffers = 4;
-        p.props.MaximumBuffers = 64;
-        p.props.FlushTimer = 1; // second
-        p.props.LoggerNameOffset = std::mem::offset_of!(Properties, name) as u32;
-        p
-    }
-
-    fn stop(name: &[u16]) {
-        let mut p = properties();
-        // SAFETY: the name is NUL-terminated, the properties sized above.
-        unsafe {
-            ControlTraceW(
-                CONTROLTRACE_HANDLE { Value: 0 },
-                name.as_ptr(),
-                &mut p.props,
-                EVENT_TRACE_CONTROL_STOP,
-            );
+        /// The kernel's events come with the session.
+        fn enable(_: CONTROLTRACE_HANDLE) -> bool {
+            true
         }
-    }
 
-    impl Source {
-        pub fn start() -> Option<Self> {
-            let name = session_name();
-            let mut session = CONTROLTRACE_HANDLE { Value: 0 };
-            let mut started = || {
-                let mut p = properties();
-                // SAFETY: as in [stop].
-                unsafe { StartTraceW(&mut session, name.as_ptr(), &mut p.props) }
-            };
-            let mut status = started();
-            if status == ERROR_ALREADY_EXISTS {
-                // Left behind by a crashed run of this program.
-                stop(&name);
-                status = started();
-            }
-            // ERROR_ACCESS_DENIED without administrator rights.
-            if status != ERROR_SUCCESS {
+        fn parse(event: &Event) -> Option<Transfer> {
+            let opcode = event.opcode();
+            if !event.is_from(&DISK_IO) || !(opcode == READ || opcode == WRITE) {
                 return None;
             }
-            let counted: Shared = Arc::default();
-            let context = Arc::into_raw(counted.clone()) as usize;
-            let consumer_name = name.clone();
-            let thread = std::thread::Builder::new()
-                .name("tm-process-disk".into())
-                .spawn(move || consume(consumer_name, context));
-            let Ok(thread) = thread else {
-                // SAFETY: the reference handed to the thread is taken back.
-                drop(unsafe { Arc::from_raw(context as *const Mutex<Counted>) });
-                stop(&name);
-                return None;
-            };
-            Some(Self {
-                counted,
-                name,
-                thread: Some(thread),
+            let (thread, size) = super::parse_disk_event(event.data, event.pointer_size())?;
+            Some(Transfer {
+                thread,
+                size,
+                read: opcode == READ,
             })
         }
 
-        pub fn take(&mut self) -> Counted {
-            std::mem::take(&mut *self.counted.lock().unwrap_or_else(|e| e.into_inner()))
-        }
-    }
-
-    impl Drop for Source {
-        fn drop(&mut self) {
-            stop(&self.name); // ends ProcessTrace on the thread
-            if let Some(t) = self.thread.take() {
-                let _ = t.join();
+        fn keep(counted: &mut Counted, t: Transfer) {
+            let entry = counted.entry(t.thread).or_default();
+            if t.read {
+                entry.0 += u64::from(t.size);
+            } else {
+                entry.1 += u64::from(t.size);
             }
         }
     }
 
-    /// Reads the session's events until it is stopped. `context` is a
-    /// reference to the shared counts, given up when done.
-    fn consume(mut name: Vec<u16>, context: usize) {
-        // SAFETY: all-zero is a valid EVENT_TRACE_LOGFILEW.
-        let mut log: EVENT_TRACE_LOGFILEW = unsafe { std::mem::zeroed() };
-        log.LoggerName = name.as_mut_ptr();
-        log.Anonymous1.ProcessTraceMode =
-            PROCESS_TRACE_MODE_REAL_TIME | PROCESS_TRACE_MODE_EVENT_RECORD;
-        log.Anonymous2.EventRecordCallback = Some(on_event);
-        log.Context = context as *mut _;
-        // SAFETY: `log` and the name live until ProcessTrace returns.
-        unsafe {
-            let handle: PROCESSTRACE_HANDLE = OpenTraceW(&mut log);
-            if handle.Value != u64::MAX {
-                ProcessTrace(&handle, 1, std::ptr::null(), std::ptr::null());
-                CloseTrace(handle);
-            }
-            drop(Arc::from_raw(context as *const Mutex<Counted>));
-        }
-    }
-
-    unsafe extern "system" fn on_event(record: *mut EVENT_RECORD) {
-        // SAFETY: ETW passes a valid record for the duration of the call;
-        // its context is the counts kept alive by [consume].
-        let record = unsafe { &*record };
-        let header = &record.EventHeader;
-        let (a, b) = (&header.ProviderId, &DISK_IO);
-        if (a.data1, a.data2, a.data3, a.data4) != (b.data1, b.data2, b.data3, b.data4) {
-            return;
-        }
-        let opcode = header.EventDescriptor.Opcode;
-        if opcode != READ && opcode != WRITE {
-            return;
-        }
-        let len = record.UserDataLength as usize;
-        if record.UserData.is_null() {
-            return;
-        }
-        // SAFETY: UserData holds UserDataLength bytes.
-        let data = unsafe { std::slice::from_raw_parts(record.UserData as *const u8, len) };
-        let pointer_size = if u32::from(header.Flags) & EVENT_HEADER_FLAG_32_BIT_HEADER != 0 {
-            4
-        } else {
-            8
-        };
-        let Some((thread, size)) = super::parse_disk_event(data, pointer_size) else {
-            return;
-        };
-        // SAFETY: see above.
-        let counted = unsafe { &*(record.UserContext as *const Mutex<Counted>) };
-        let mut counted = counted.lock().unwrap_or_else(|e| e.into_inner());
-        let entry = counted.entry(thread).or_default();
-        if opcode == READ {
-            entry.0 += u64::from(size);
-        } else {
-            entry.1 += u64::from(size);
-        }
-    }
+    pub type Source = Session<Disk>;
 }
 
 #[cfg(not(windows))]
@@ -384,6 +269,10 @@ mod imp {
     impl Source {
         pub fn start() -> Option<Self> {
             None
+        }
+
+        pub fn is_alive(&self) -> bool {
+            false
         }
 
         pub fn take(&mut self) -> Counted {
@@ -433,36 +322,50 @@ mod tests {
         assert_eq!(parse_disk_event(&[0u8; 40], 8), None);
     }
 
-    /// Needs administrator rights; skipped without.
+    /// Several MCP servers (one per assistant session), the app and the
+    /// service count at once. Needs administrator rights; skipped without.
     #[cfg(windows)]
     #[test]
-    fn counts_this_processs_own_disk_writes() {
+    fn two_readers_both_count_this_processs_own_disk_writes() {
         use std::io::Write;
-        let Some(mut reader) = ProcessDiskReader::new() else {
+        let Some(mut first) = ProcessDiskReader::new() else {
             eprintln!("skipped: no administrator rights");
             return;
         };
+        let Some(mut second) = ProcessDiskReader::new() else {
+            eprintln!("skipped: no room for a second session of the kernel's events");
+            return;
+        };
         let path = std::env::temp_dir().join(format!("tm-disk-{}.bin", std::process::id()));
-        let mut written = 0u64;
-        let mut found = None;
+        let me = std::process::id();
+        let (mut by_first, mut by_second) = (0, 0);
         for _ in 0..10 {
             let mut f = std::fs::File::create(&path).unwrap();
             f.write_all(&vec![7u8; 4 << 20]).unwrap();
             f.sync_all().unwrap(); // to the disk now, from this thread
-            written += 4 << 20;
             std::thread::sleep(std::time::Duration::from_millis(1500));
             let (_, threads) = crate::nt_process::read_with_threads();
-            let reading = reader.read(&threads);
-            if let Some(&(_, w)) = reading.per_pid.get(&std::process::id()) {
-                found = Some(w);
+            let written = |r: &mut ProcessDiskReader| {
+                let reading = r.read(&threads).expect("still counting");
+                reading.per_pid.get(&me).map_or(0, |v| v.1)
+            };
+            by_first += written(&mut first);
+            by_second += written(&mut second);
+            if by_first > 0 && by_second > 0 {
                 break;
             }
         }
         let _ = std::fs::remove_file(&path);
         assert!(
-            found.is_some_and(|w| w > 0),
-            "no writes counted after {written} bytes"
+            by_first > 0 && by_second > 0,
+            "first reader: {by_first}, second reader: {by_second}"
         );
+        // Ended by someone else: not available, then counted again.
+        let threads = Threads::new();
+        first.source.stop_from_outside();
+        assert_eq!(first.read(&threads), None);
+        assert!(!first.is_counting());
+        assert!(first.read(&threads).is_some(), "started again at once");
     }
 
     #[test]

@@ -156,7 +156,7 @@ jobs:
         run: |
           $release = "build/windows/x64/runner/Release"
           # Windows lists event sessions with their owner's process ID.
-          function Sessions($id) { @(logman query -ets | Select-String "GlassTask frames \(.* $id \d+\)") }
+          function Sessions($id) { @(logman query -ets | Select-String "GlassTask (network|disk|frames) \(.* $id \d+\)") }
           function Expect($id, $count) {
             for ($i = 0; $i -lt 30; $i++) {
               if ((Sessions $id).Count -eq $count) { return }
@@ -166,7 +166,7 @@ jobs:
             throw "expected $count session(s) of process $id"
           }
           $app = Start-Process "$release/glasstask.exe" -PassThru
-          Expect $app.Id 1
+          Expect $app.Id 3  # network, disk and frame times
           $app.Refresh()
           if (-not $app.CloseMainWindow()) { throw "no window to close" }
           if (-not $app.WaitForExit(20000)) { throw "still running" }
