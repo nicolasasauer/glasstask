@@ -4040,6 +4040,10 @@ class AppLocalizationsEn extends AppLocalizations {
   String get gpuClock => 'Clock';
 
   @override
+  String get gpuClockHint =>
+      'How fast the graphics chip runs at this moment. It drops to 0 MHz whenever the card has nothing to do, even between two frames.';
+
+  @override
   String get gpuMemoryClock => 'Memory clock';
 
   @override

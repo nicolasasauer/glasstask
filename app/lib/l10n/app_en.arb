@@ -3741,7 +3741,7 @@
   "@gpuClock": {
     "description": "Label: a graphics chip's current clock"
   },
-  "gpuClockHint": "How fast the graphics chip runs right now. 0 MHz: the card sleeps because it has nothing to do.",
+  "gpuClockHint": "How fast the graphics chip runs at this moment. It drops to 0 MHz whenever the card has nothing to do, even between two frames.",
   "@gpuClockHint": {
     "description": "Tooltip of gpuClock"
   },

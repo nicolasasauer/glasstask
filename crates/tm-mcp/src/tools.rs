@@ -108,7 +108,8 @@ pub fn definitions() -> Vec<Value> {
              memory, temperature, hotspot temperature, clocks, power draw (chip_power_watts: \
              the GPU chip; board_power_watts: the whole card) and fan. What a card or its \
              driver doesn't report is null and listed in not_available; it is never 0 (a \
-             clock of 0 is a sleeping card, a fan of 0 stands still). \
+             fan of 0 stands still; the clock is momentary and drops to 0 while the card \
+             has nothing to do, even between frames, so use the averages in history). \
              cpu.unattributed_percent is the CPU no process explains.",
             none.clone(),
         ),

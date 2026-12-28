@@ -73,6 +73,9 @@ class _Proc {
 
 /// The scripted machine.
 class Demo {
+  /// A second graphics card, whose driver reports little about itself.
+  bool secondGpu = false;
+
   /// The sensors of second t, if the demo has any.
   SensorsSample Function(int t)? sensors;
 
@@ -407,6 +410,18 @@ class Demo {
           powerWatts: sensors == null ? null : 48 + net * 40,
           powerOfBoard: true,
         ),
+        if (secondGpu)
+          GpuSample(
+            id: 'gpu1',
+            name: 'Built-in graphics',
+            engines: [
+              GpuEngineSample(engine: GpuEngineType.graphics, percent: net),
+            ],
+            sharedUsedBytes: 310 * _mib,
+            sharedTotalBytes: 16 * _gib,
+            clockMhz: 600,
+            powerOfBoard: false,
+          ),
       ],
       processDiskAllIo: diskAllIo,
       sensors: sensors?.call(t),
@@ -577,6 +592,7 @@ Future<StreamController<SystemSample>> pumpDemo(
   int fastSeconds = 0,
   void Function(AppSettings settings)? configure,
   SensorsSample Function(int t)? sensors,
+  bool secondGpu = false,
 }) async {
   await tester.runAsync(loadFonts);
   tester.view.physicalSize = size;
@@ -585,7 +601,8 @@ Future<StreamController<SystemSample>> pumpDemo(
   final demo = Demo()
     ..networkPerProcess = networkPerProcess
     ..diskAllIo = diskAllIo
-    ..sensors = sensors;
+    ..sensors = sensors
+    ..secondGpu = secondGpu;
   final stream = StreamController<SystemSample>();
   final controller = MonitorController(stream.stream);
   addTearDown(controller.dispose);

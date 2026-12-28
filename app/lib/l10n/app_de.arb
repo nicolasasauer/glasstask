@@ -996,7 +996,7 @@
   "gpuHotspot": "Hotspot",
   "gpuHotspotHint": "Die heißeste Stelle auf dem Grafikchip, meist 10–20 °C über seiner Temperatur. Wird es hier zu heiß, taktet die Karte herunter.",
   "gpuClock": "Takt",
-  "gpuClockHint": "So schnell läuft der Grafikchip gerade. 0 MHz: Die Karte schläft, weil sie nichts zu tun hat.",
+  "gpuClockHint": "So schnell läuft der Grafikchip in diesem Moment. Hat die Karte nichts zu tun, fällt er auf 0 MHz, auch zwischen zwei Bildern.",
   "gpuMemoryClock": "Speichertakt",
   "gpuPower": "Leistungsaufnahme",
   "gpuPowerBoardHint": "Was die ganze Grafikkarte verbraucht, mit Speicher und Lüftern.",

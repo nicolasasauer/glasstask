@@ -6076,6 +6076,12 @@ abstract class AppLocalizations {
   /// **'Clock'**
   String get gpuClock;
 
+  /// Tooltip of gpuClock
+  ///
+  /// In en, this message translates to:
+  /// **'How fast the graphics chip runs at this moment. It drops to 0 MHz whenever the card has nothing to do, even between two frames.'**
+  String get gpuClockHint;
+
   /// Label: the graphics memory's current clock
   ///
   /// In en, this message translates to:
