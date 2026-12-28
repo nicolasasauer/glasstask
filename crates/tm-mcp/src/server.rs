@@ -16,7 +16,8 @@ const PROTOCOL_VERSIONS: &[&str] = &["2025-06-18", "2025-03-26", "2024-11-05"];
 
 const INSTRUCTIONS: &str = "Tools of GlassTask, a task manager on this computer. \
 They read what the computer is doing now (CPU, memory, disks, network, GPU, processes) and \
-what it was doing earlier (a local history with notable events), and change nothing. Start \
+what it was doing earlier (a local history with notable events). They change nothing, except \
+add_note, which puts a note into that history (only offered if the user allowed it). Start \
 with system_overview; use history, events and processes_at for questions like 'why was my \
 computer slow ten minutes ago?'. To measure one program (a game, a build) over a while, use \
 measurement_start, let the user do what is to be measured, then measurement_stop and, if a \
@@ -122,7 +123,8 @@ impl Server {
             .get("name")
             .and_then(Value::as_str)
             .ok_or((-32602, "missing tool name".to_string()))?;
-        if !tm_core::mcp::READ_TOOLS.contains(&name) {
+        let writes = tm_core::mcp::WRITE_TOOLS.contains(&name);
+        if !writes && !tm_core::mcp::READ_TOOLS.contains(&name) {
             return Err((-32602, format!("unknown tool: {name}")));
         }
         let settings = (self.settings)();
@@ -131,6 +133,12 @@ impl Server {
                 "GlassTask doesn't allow AI assistants right now \
                  (Settings → AI assistants). Ask the user to allow reading there.",
             ));
+        }
+        if writes && settings.access != McpAccess::ReadWrite {
+            return Ok(tool_error(&format!(
+                "The user has only allowed reading, and {name} writes to GlassTask's history. \
+                 Ask the user to choose \"Read & write\" in Settings → AI assistants."
+            )));
         }
         if !settings.allows(name) {
             return Ok(tool_error(&format!(
@@ -282,6 +290,62 @@ mod tests {
 
         let r = call(&mut server(McpSettings::default()), "tools/list", json!({}));
         assert_eq!(r["result"]["tools"], json!([]));
+    }
+
+    #[test]
+    fn notes_need_the_writing_level_and_show_up_as_events() {
+        let dir = tempfile::tempdir().unwrap();
+        let settings = |access| McpSettings {
+            access,
+            history_dir: Some(dir.path().to_path_buf()),
+            ..Default::default()
+        };
+        let note = json!({"name": "add_note",
+                          "arguments": {"text": "entered the snow area", "seconds_ago": 5}});
+
+        let mut s = server(settings(McpAccess::Read));
+        let r = call(&mut s, "tools/call", note.clone());
+        assert_eq!(r["result"]["isError"], true);
+        let text = r["result"]["content"][0]["text"].as_str().unwrap();
+        assert!(text.contains("Read & write"), "{text}");
+
+        let mut s = server(settings(McpAccess::ReadWrite));
+        let r = call(&mut s, "tools/list", json!({}));
+        let tools = r["result"]["tools"].as_array().unwrap().clone();
+        let add = tools.iter().find(|t| t["name"] == "add_note").unwrap();
+        assert_eq!(add["annotations"]["readOnlyHint"], false);
+        assert_eq!(add["annotations"]["destructiveHint"], false);
+
+        // Nothing kept yet: said, and no file created.
+        let r = call(&mut s, "tools/call", note.clone());
+        assert_eq!(r["result"]["isError"], true);
+        assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), 0);
+
+        tm_core::HistoryStore::open(dir.path(), Default::default()).unwrap();
+        let r = call(&mut s, "tools/call", note);
+        assert_eq!(r["result"]["isError"], false, "{r}");
+        let r = call(
+            &mut s,
+            "tools/call",
+            json!({"name": "events", "arguments": {"kinds": ["note"]}}),
+        );
+        let events = &r["result"]["structuredContent"]["events"];
+        assert_eq!(events.as_array().unwrap().len(), 1, "{r}");
+        assert_eq!(events[0]["text"], "entered the snow area");
+        assert!(events[0]["seconds_ago"].as_u64().unwrap() >= 5);
+
+        for bad in [
+            json!({}),
+            json!({"text": "  "}),
+            json!({"text": "x", "seconds_ago": -1}),
+        ] {
+            let r = call(
+                &mut s,
+                "tools/call",
+                json!({"name": "add_note", "arguments": bad}),
+            );
+            assert_eq!(r["result"]["isError"], true, "{r}");
+        }
     }
 
     #[test]

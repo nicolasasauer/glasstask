@@ -12,6 +12,7 @@ use crate::process::is_listed;
 use crate::process_disk::ProcessDiskReader;
 use crate::process_frames::{FrameReader, FramesSnapshot};
 use crate::process_net::{NetCoverage, ProcessNetReader};
+use crate::thread_load::{ThreadTracker, Threads};
 use crate::{
     CpuSnapshot, DriveReader, GpuReader, MemorySnapshot, NetworkReader, PagingReader,
     ProcessSnapshot, SensorReader, SystemSnapshot,
@@ -59,9 +60,9 @@ pub struct Collector {
     process_disk: Option<ProcessDiskReader>,
     /// Frame times per program (Windows), where these rights allow it.
     process_frames: Option<FrameReader>,
-    /// The thread list read with the process counters at the last process
-    /// refresh, for [`Collector::process_disk`].
-    threads: crate::nt_process::Threads,
+    /// The threads at the last two process refreshes, for the busiest thread
+    /// of each process and for [`Collector::process_disk`].
+    threads: ThreadTracker,
 }
 
 impl Collector {
@@ -149,6 +150,7 @@ impl Collector {
         let gpu = processes_due.then(|| self.gpus.read());
         if let (Some(list), Some(gpu)) = (&mut processes, &gpu) {
             apply_gpu(list, gpu);
+            apply_gpu_memory(list, gpu);
         }
         let frames = processes.as_deref().and_then(|list| self.read_frames(list));
         // Paging rates are averages, so reading them as often as the process
@@ -161,7 +163,10 @@ impl Collector {
         let networks = processes_due.then(|| self.networks.read());
         // Temperatures and the battery change slowly; the process list's
         // pace is plenty.
-        let sensors = processes_due.then(|| self.sensors.read());
+        let sensors = processes_due.then(|| {
+            self.sensors
+                .read_with(gpu.as_ref().and_then(|g| g.sensors.as_deref()))
+        });
         let cpu = CpuSnapshot {
             total: self.system.global_cpu_usage(),
             per_core: self.system.cpus().iter().map(|c| c.usage()).collect(),
@@ -223,7 +228,7 @@ impl Collector {
             return true;
         }
         let reading = match (&mut self.process_disk, &self.service_net) {
-            (Some(r), _) => Some(r.read(&self.threads)),
+            (Some(r), _) => Some(r.read(self.threads.threads())),
             (None, Some(dir)) => {
                 crate::process_disk::read_live(dir, now_ms(), SERVICE_NET_MAX_AGE_MS)
             }
@@ -266,6 +271,45 @@ impl Collector {
         }
     }
 
+    /// The threads of process `pid` with their load between the last two
+    /// process refreshes, the busiest first; empty where unknown.
+    pub fn threads_of(&self, pid: u32) -> Vec<crate::ThreadLoad> {
+        self.threads.of_process(pid)
+    }
+
+    /// Fills in each process's busiest thread. `threads` are all threads
+    /// (Windows), read at `at`; on Linux they are read here.
+    fn apply_threads(
+        &mut self,
+        list: &mut [ProcessSnapshot],
+        mut threads: Threads,
+        at: Instant,
+        elapsed: Option<Duration>,
+        cpu_count: usize,
+    ) {
+        let mut at = at;
+        if cfg!(target_os = "linux") {
+            // Of all processes at first and after a long pause, so the next
+            // reading has something to compare with; then only of those
+            // whose threads can be busy at all.
+            let all = elapsed.is_none_or(|e| e > THREADS_MAX_GAP);
+            at = Instant::now();
+            threads = crate::thread_load::read_processes(
+                list.iter()
+                    .filter(|p| {
+                        all || p.cpu_percent * cpu_count as f32
+                            >= crate::thread_load::LOOK_INTO_PERCENT
+                    })
+                    .map(|p| p.pid),
+            );
+        }
+        self.threads.update(threads, at);
+        let busiest = self.threads.busiest_per_process();
+        for p in list.iter_mut() {
+            p.busiest_thread_percent = busiest.get(&p.pid).copied();
+        }
+    }
+
     fn refresh_processes(&mut self) -> Vec<ProcessSnapshot> {
         // From the start of one refresh to the next: a refresh that takes a
         // good part of the tick (thousands of processes, a slow machine)
@@ -285,8 +329,8 @@ impl Collector {
         self.last_process_refresh = Some(now);
 
         let cpu_count = self.system.cpus().len();
+        let threads_at = Instant::now();
         let (nt, threads) = crate::nt_process::read_with_threads();
-        self.threads = threads;
         let own_cpu = cfg!(any(target_os = "linux", target_os = "android"));
         // Linux derives start times from the boot time, which moves when the
         // clock is stepped; actions compare with a fresh reading.
@@ -335,9 +379,14 @@ impl Collector {
         // than the memory in use.
         crate::nt_process::use_private_working_set(&mut list, &nt);
         self.nt_before = nt;
+        self.apply_threads(&mut list, threads, threads_at, elapsed, cpu_count);
         list
     }
 }
+
+/// After a longer pause between two process refreshes, the threads of all
+/// processes are read again (Linux, see `Collector::apply_threads`).
+const THREADS_MAX_GAP: Duration = Duration::from_secs(5);
 
 /// How old the background service's reading of the traffic per process
 /// may be (it writes one a second).
@@ -382,6 +431,19 @@ fn apply_gpu(list: &mut [ProcessSnapshot], gpu: &crate::gpu::GpuReading) {
     }
     for p in list.iter_mut() {
         p.gpu_percent = Some(gpu.per_process.get(&p.pid).copied().unwrap_or(0.0));
+    }
+}
+
+/// Each process's graphics memory; unknown stays unknown instead of 0.
+fn apply_gpu_memory(list: &mut [ProcessSnapshot], gpu: &crate::gpu::GpuReading) {
+    for p in list.iter_mut() {
+        let memory = gpu
+            .memory_per_process
+            .get(&p.pid)
+            .copied()
+            .or_else(|| gpu.memory_covers_all.then(Default::default));
+        p.gpu_dedicated_bytes = memory.map(|m| m.dedicated);
+        p.gpu_shared_bytes = memory.map(|m| m.shared);
     }
 }
 
@@ -589,6 +651,9 @@ mod tests {
             swap_bytes: None,
             net_received_bytes_per_sec: None,
             net_sent_bytes_per_sec: None,
+            gpu_dedicated_bytes: None,
+            gpu_shared_bytes: None,
+            busiest_thread_percent: None,
         };
         let card = |engines: Vec<GpuEngine>| GpuSnapshot {
             id: "0000:01:00.0".into(),
@@ -598,12 +663,13 @@ mod tests {
             dedicated_total: None,
             shared_used: None,
             shared_total: None,
+            telemetry: Default::default(),
         };
         // NVIDIA on Linux: listed, but without engine figures.
         let mut list = vec![process(1)];
         let nvidia = GpuReading {
             gpus: vec![card(Vec::new())],
-            per_process: HashMap::new(),
+            ..Default::default()
         };
         apply_gpu(&mut list, &nvidia);
         assert_eq!(list[0].gpu_percent, None, "unknown, not 0 %");
@@ -621,11 +687,31 @@ mod tests {
                 percent: 30.0,
             }])],
             per_process: HashMap::from([(1, 30.0)]),
+            sensors: None,
+            memory_per_process: HashMap::from([(
+                1,
+                crate::GpuMemory {
+                    dedicated: 700,
+                    shared: 50,
+                },
+            )]),
+            memory_covers_all: false,
         };
         let mut list = vec![process(1), process(2)];
         apply_gpu(&mut list, &amd);
         assert_eq!(list[0].gpu_percent, Some(30.0));
         assert_eq!(list[1].gpu_percent, Some(0.0));
+
+        apply_gpu_memory(&mut list, &amd);
+        assert_eq!(list[0].gpu_dedicated_bytes, Some(700));
+        assert_eq!(list[0].gpu_shared_bytes, Some(50));
+        assert_eq!(list[1].gpu_dedicated_bytes, None, "unknown, not 0");
+        let windows = GpuReading {
+            memory_covers_all: true,
+            ..amd
+        };
+        apply_gpu_memory(&mut list, &windows);
+        assert_eq!(list[1].gpu_dedicated_bytes, Some(0), "every process listed");
     }
 
     #[test]

@@ -117,7 +117,7 @@ void main() {
       );
       expect(
         events.encode(ExportFormat.csv).split('\r\n')[1],
-        "2025-12-06T05:46:40Z,$t0,cpuSpike,'=evil,7,,,,,",
+        "2025-12-06T05:46:40Z,$t0,cpuSpike,'=evil,7,,,,,,",
       );
     });
 

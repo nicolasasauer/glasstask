@@ -52,6 +52,7 @@ class _Mcp implements McpSource {
     access: McpAccessLevel.read,
     disabled: const [],
     tools: tools,
+    writeTools: const [],
     serverPath: 'tm-mcp.exe',
   );
 

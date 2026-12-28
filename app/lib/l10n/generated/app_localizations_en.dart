@@ -323,6 +323,33 @@ class AppLocalizationsEn extends AppLocalizations {
   String get columnGpu => 'GPU';
 
   @override
+  String get columnGpuMemory => 'GPU memory';
+
+  @override
+  String get columnGpuShared => 'GPU shared';
+
+  @override
+  String get columnGpuMemoryHint =>
+      'The program\'s graphics memory. GPU memory is on the card (VRAM); shared is main memory the GPU uses for it, which is much slower – if it grows in a game, the card is probably full.';
+
+  @override
+  String gpuMemorySplit(String dedicated, String shared) {
+    return 'On the card $dedicated · Shared $shared';
+  }
+
+  @override
+  String get gpuMemoryDedicated => 'GPU memory (VRAM)';
+
+  @override
+  String get gpuMemoryShared => 'GPU memory (shared)';
+
+  @override
+  String get gpuMemoryByApp => 'Graphics memory by app';
+
+  @override
+  String get gpuMemoryNone => 'No app uses graphics memory right now.';
+
+  @override
   String perSecond(String value) {
     return '$value/s';
   }
@@ -874,7 +901,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get eventsHint =>
-      'Notable moments in the time span shown: load spikes, programs that started or ended, and background work such as virus scans or updates. They are also marked in the charts. Click one to see what was busy then.';
+      'Notable moments in the time span shown: load spikes, programs that started or ended, background work such as virus scans or updates, and your notes. They are also marked in the charts. Click one to see what was busy then.';
 
   @override
   String get eventsNone => 'Nothing notable in this time span';
@@ -2275,6 +2302,31 @@ class AppLocalizationsEn extends AppLocalizations {
   }
 
   @override
+  String get columnThread => 'Busiest thread';
+
+  @override
+  String get busiestThread => 'Busiest thread';
+
+  @override
+  String busiestThreadValue(String percent) {
+    return '$percent of one core';
+  }
+
+  @override
+  String busiestThreadFull(String percent) {
+    return '$percent of one core – full';
+  }
+
+  @override
+  String get busiestThreadHint =>
+      'How much of one core the process\'s busiest thread used in the last second. A thread can\'t use more than one core: near 100 %, it holds the program back, even while the total CPU usage looks low. Often the case in games.';
+
+  @override
+  String threadFullMark(String percent) {
+    return 'One thread fills a core ($percent) and may hold the program back';
+  }
+
+  @override
   String coreUse(String n, String percent) {
     return 'Core $n: $percent';
   }
@@ -2639,7 +2691,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get mcpWriteLater =>
-      'Commands that change something (end, suspend, priority) come later – each one off until you turn it on, and confirmed in the app every time.';
+      'Commands that act on programs (end, suspend, priority) come later – each one off until you turn it on, and confirmed in the app every time.';
 
   @override
   String get mcpConnectAfter =>
@@ -4062,6 +4114,126 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String autostartFailed(String message) {
     return 'Couldn\'t be changed: $message';
+  }
+
+  @override
+  String get noteAdd => 'Note';
+
+  @override
+  String get noteAddHint =>
+      'Note what just happened, at the moment shown or picked (N)';
+
+  @override
+  String get noteAddTitle => 'Add a note';
+
+  @override
+  String get noteEditTitle => 'Edit note';
+
+  @override
+  String noteTime(String time) {
+    return 'Set at $time';
+  }
+
+  @override
+  String get noteTextLabel => 'What happened? (optional)';
+
+  @override
+  String get noteTextExample => 'e.g. it stuttered here';
+
+  @override
+  String get noteSave => 'Save';
+
+  @override
+  String get noteDelete => 'Delete';
+
+  @override
+  String noteFailed(String error) {
+    return 'The note could not be saved: $error';
+  }
+
+  @override
+  String get eventKindNote => 'Notes';
+
+  @override
+  String eventNote(String text) {
+    return 'Note: $text';
+  }
+
+  @override
+  String get eventNoteUntitled => 'Marked moment';
+
+  @override
+  String get noteShortcutTitle => 'Mark a moment from any program';
+
+  @override
+  String get noteShortcutLabel => 'Keyboard shortcut';
+
+  @override
+  String get noteShortcutHint =>
+      'Also works in a full-screen game while GlassTask is running. A short sound confirms it; add the text later in the list of events.';
+
+  @override
+  String get noteShortcutTaken =>
+      'Another program already uses this shortcut. Choose a different one.';
+
+  @override
+  String get noteShortcutOff => 'Off';
+
+  @override
+  String keysCtrlShift(String key) {
+    return 'Ctrl + Shift + $key';
+  }
+
+  @override
+  String keysCtrlAlt(String key) {
+    return 'Ctrl + Alt + $key';
+  }
+
+  @override
+  String get keyPause => 'Pause';
+
+  @override
+  String get mcpWriteHint =>
+      'Reading, and adding notes to GlassTask\'s history. No program or file is ended, changed or deleted.';
+
+  @override
+  String get mcpToolAddNote => 'Add a note';
+
+  @override
+  String get mcpToolAddNoteHint =>
+      'Puts a note with a time into the history (needs “Read & write”)';
+
+  @override
+  String get gpuHotspot => 'Hotspot';
+
+  @override
+  String get gpuHotspotHint =>
+      'The hottest spot on the graphics chip, usually 10–20 °C above its temperature. The card slows down when it gets too hot here.';
+
+  @override
+  String get gpuClock => 'Clock';
+
+  @override
+  String get gpuClockHint =>
+      'How fast the graphics chip runs at this moment. It drops to 0 MHz whenever the card has nothing to do, even between two frames.';
+
+  @override
+  String get gpuMemoryClock => 'Memory clock';
+
+  @override
+  String get gpuPower => 'Power draw';
+
+  @override
+  String get gpuPowerBoardHint =>
+      'What the whole graphics card draws, with memory and fans.';
+
+  @override
+  String get gpuPowerChipHint =>
+      'What the graphics chip draws. The whole card draws more; it doesn\'t report that.';
+
+  @override
+  String gpuNotAvailable(String list) {
+    return 'Not available on this card: $list.';
   }
 
   @override

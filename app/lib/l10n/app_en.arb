@@ -273,6 +273,46 @@
   "columnMemory": "Memory",
   "columnDisk": "Disk",
   "columnGpu": "GPU",
+  "columnGpuMemory": "GPU memory",
+  "@columnGpuMemory": {
+    "description": "Process list column: graphics memory on the card"
+  },
+  "columnGpuShared": "GPU shared",
+  "@columnGpuShared": {
+    "description": "Process list column: main memory used by the GPU"
+  },
+  "columnGpuMemoryHint": "The program's graphics memory. GPU memory is on the card (VRAM); shared is main memory the GPU uses for it, which is much slower – if it grows in a game, the card is probably full.",
+  "@columnGpuMemoryHint": {
+    "description": "Process list: tooltip of the graphics memory columns"
+  },
+  "gpuMemorySplit": "On the card {dedicated} · Shared {shared}",
+  "@gpuMemorySplit": {
+    "description": "Process list: tooltip of a process's graphics memory",
+    "placeholders": {
+      "dedicated": {
+        "type": "String"
+      },
+      "shared": {
+        "type": "String"
+      }
+    }
+  },
+  "gpuMemoryDedicated": "GPU memory (VRAM)",
+  "@gpuMemoryDedicated": {
+    "description": "Process details, comparison and GPU page: a program's graphics memory on the card"
+  },
+  "gpuMemoryShared": "GPU memory (shared)",
+  "@gpuMemoryShared": {
+    "description": "Process details, comparison and GPU page: main memory the GPU uses for a program"
+  },
+  "gpuMemoryByApp": "Graphics memory by app",
+  "@gpuMemoryByApp": {
+    "description": "GPU page: title of the list of apps with the most graphics memory"
+  },
+  "gpuMemoryNone": "No app uses graphics memory right now.",
+  "@gpuMemoryNone": {
+    "description": "GPU page: the list of apps is empty"
+  },
   "perSecond": "{value}/s",
   "@perSecond": {
     "placeholders": {
@@ -844,7 +884,7 @@
   "@eventsTitle": {
     "description": "Dashboard: events"
   },
-  "eventsHint": "Notable moments in the time span shown: load spikes, programs that started or ended, and background work such as virus scans or updates. They are also marked in the charts. Click one to see what was busy then.",
+  "eventsHint": "Notable moments in the time span shown: load spikes, programs that started or ended, background work such as virus scans or updates, and your notes. They are also marked in the charts. Click one to see what was busy then.",
   "@eventsHint": {
     "description": "Dashboard: events"
   },
@@ -2122,6 +2162,16 @@
     "description": "Process details: note when the cores a process ran on are unknown",
     "placeholders": { "os": {"type": "String"} }
   },
+  "columnThread": "Busiest thread",
+  "@columnThread": { "description": "Process list: column with the load of a process's busiest single thread, percent of one core" },
+  "busiestThread": "Busiest thread",
+  "busiestThreadValue": "{percent} of one core",
+  "@busiestThreadValue": { "description": "Process details: load of the busiest thread", "placeholders": { "percent": {"type": "String"} } },
+  "busiestThreadFull": "{percent} of one core – full",
+  "@busiestThreadFull": { "description": "Process details: the busiest thread fills its core", "placeholders": { "percent": {"type": "String"} } },
+  "busiestThreadHint": "How much of one core the process's busiest thread used in the last second. A thread can't use more than one core: near 100 %, it holds the program back, even while the total CPU usage looks low. Often the case in games.",
+  "threadFullMark": "One thread fills a core ({percent}) and may hold the program back",
+  "@threadFullMark": { "description": "Process list: tooltip of the mark beside the CPU value", "placeholders": { "percent": {"type": "String"} } },
   "coreUse": "Core {n}: {percent}",
   "@coreUse": {
     "description": "Process details: tooltip of one core",
@@ -2548,7 +2598,7 @@
   "@mcpAccessOffHint": {
     "description": "MCP dialog: hint when off"
   },
-  "mcpWriteLater": "Commands that change something (end, suspend, priority) come later – each one off until you turn it on, and confirmed in the app every time.",
+  "mcpWriteLater": "Commands that act on programs (end, suspend, priority) come later – each one off until you turn it on, and confirmed in the app every time.",
   "@mcpWriteLater": {
     "description": "MCP dialog: why read & write can't be chosen yet"
   },
@@ -3766,6 +3816,164 @@
   "autostartPolicyHint": "Set by your administrator.",
   "autostartFailed": "Couldn't be changed: {message}",
   "@autostartFailed": {"placeholders": {"message": {"type": "String"}}},
+  "noteAdd": "Note",
+  "@noteAdd": {
+    "description": "Timeline bar: button that adds a note"
+  },
+  "noteAddHint": "Note what just happened, at the moment shown or picked (N)",
+  "@noteAddHint": {
+    "description": "Timeline bar: tooltip of the note button"
+  },
+  "noteAddTitle": "Add a note",
+  "@noteAddTitle": {
+    "description": "Note dialog title"
+  },
+  "noteEditTitle": "Edit note",
+  "@noteEditTitle": {
+    "description": "Note dialog title, and tooltip of the edit button in the event list"
+  },
+  "noteTime": "Set at {time}",
+  "@noteTime": {
+    "description": "Note dialog: the moment the note belongs to",
+    "placeholders": {
+      "time": {
+        "type": "String"
+      }
+    }
+  },
+  "noteTextLabel": "What happened? (optional)",
+  "@noteTextLabel": {
+    "description": "Note dialog: text field"
+  },
+  "noteTextExample": "e.g. it stuttered here",
+  "@noteTextExample": {
+    "description": "Note dialog: example in the empty text field"
+  },
+  "noteSave": "Save",
+  "@noteSave": {
+    "description": "Note dialog"
+  },
+  "noteDelete": "Delete",
+  "@noteDelete": {
+    "description": "Note dialog"
+  },
+  "noteFailed": "The note could not be saved: {error}",
+  "@noteFailed": {
+    "description": "Shown when the history can't be written",
+    "placeholders": {
+      "error": {
+        "type": "String"
+      }
+    }
+  },
+  "eventKindNote": "Notes",
+  "@eventKindNote": {
+    "description": "Event track: row of the user's notes"
+  },
+  "eventNote": "Note: {text}",
+  "@eventNote": {
+    "description": "A note in the event list and at its marker",
+    "placeholders": {
+      "text": {
+        "type": "String"
+      }
+    }
+  },
+  "eventNoteUntitled": "Marked moment",
+  "@eventNoteUntitled": {
+    "description": "A note without text"
+  },
+  "noteShortcutTitle": "Mark a moment from any program",
+  "@noteShortcutTitle": {
+    "description": "Settings: section of the note shortcut"
+  },
+  "noteShortcutLabel": "Keyboard shortcut",
+  "@noteShortcutLabel": {
+    "description": "Settings: note shortcut"
+  },
+  "noteShortcutHint": "Also works in a full-screen game while GlassTask is running. A short sound confirms it; add the text later in the list of events.",
+  "@noteShortcutHint": {
+    "description": "Settings: note shortcut"
+  },
+  "noteShortcutTaken": "Another program already uses this shortcut. Choose a different one.",
+  "@noteShortcutTaken": {
+    "description": "Settings: note shortcut that could not be registered"
+  },
+  "noteShortcutOff": "Off",
+  "@noteShortcutOff": {
+    "description": "Settings: no note shortcut"
+  },
+  "keysCtrlShift": "Ctrl + Shift + {key}",
+  "@keysCtrlShift": {
+    "description": "A key combination",
+    "placeholders": {
+      "key": {
+        "type": "String"
+      }
+    }
+  },
+  "keysCtrlAlt": "Ctrl + Alt + {key}",
+  "@keysCtrlAlt": {
+    "description": "A key combination",
+    "placeholders": {
+      "key": {
+        "type": "String"
+      }
+    }
+  },
+  "keyPause": "Pause",
+  "@keyPause": {
+    "description": "The Pause key"
+  },
+  "mcpWriteHint": "Reading, and adding notes to GlassTask's history. No program or file is ended, changed or deleted.",
+  "@mcpWriteHint": {
+    "description": "MCP dialog: what read & write allows"
+  },
+  "mcpToolAddNote": "Add a note",
+  "@mcpToolAddNote": {
+    "description": "MCP command"
+  },
+  "mcpToolAddNoteHint": "Puts a note with a time into the history (needs “Read & write”)",
+  "@mcpToolAddNoteHint": {
+    "description": "MCP command"
+  },
+  "gpuHotspot": "Hotspot",
+  "@gpuHotspot": {
+    "description": "Label: the hottest spot on a graphics chip"
+  },
+  "gpuHotspotHint": "The hottest spot on the graphics chip, usually 10–20 °C above its temperature. The card slows down when it gets too hot here.",
+  "@gpuHotspotHint": {
+    "description": "Tooltip of gpuHotspot"
+  },
+  "gpuClock": "Clock",
+  "@gpuClock": {
+    "description": "Label: a graphics chip's current clock"
+  },
+  "gpuClockHint": "How fast the graphics chip runs at this moment. It drops to 0 MHz whenever the card has nothing to do, even between two frames.",
+  "@gpuClockHint": {
+    "description": "Tooltip of gpuClock"
+  },
+  "gpuMemoryClock": "Memory clock",
+  "@gpuMemoryClock": {
+    "description": "Label: the graphics memory's current clock"
+  },
+  "gpuPower": "Power draw",
+  "@gpuPower": {
+    "description": "Label: a graphics card's power draw in watts"
+  },
+  "gpuPowerBoardHint": "What the whole graphics card draws, with memory and fans.",
+  "@gpuPowerBoardHint": {
+    "description": "Tooltip of gpuPower where the whole card is measured"
+  },
+  "gpuPowerChipHint": "What the graphics chip draws. The whole card draws more; it doesn't report that.",
+  "@gpuPowerChipHint": {
+    "description": "Tooltip of gpuPower where only the chip is measured"
+  },
+  "gpuNotAvailable": "Not available on this card: {list}.",
+  "@gpuNotAvailable": {
+    "description": "The values a graphics card does not report, e.g. Hotspot, Clock",
+    "placeholders": { "list": {"type": "String"} }
+  },
   "framesChartTitle": "Longest frame per app",
   "framesChartHint": "How long the longest single picture (frame) of each second took. An even game draws a flat line; each spike is a stutter you may have noticed. 16.7 ms per frame are 60 pictures per second. Browsers and videos draw only when something changes, so their spikes can simply be pauses.",
   "framesTitle": "Frame rate per app",

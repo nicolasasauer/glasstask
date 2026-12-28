@@ -1,6 +1,8 @@
+import 'dart:ffi' hide Size;
 import 'dart:io';
 
 import 'package:a_better_taskmanager/main.dart';
+import 'package:a_better_taskmanager/src/model/note_hotkey.dart';
 import 'package:a_better_taskmanager/src/rust/api/actions.dart';
 import 'package:a_better_taskmanager/src/rust/api/connections.dart';
 import 'package:a_better_taskmanager/src/rust/api/export.dart';
@@ -522,6 +524,44 @@ void main() {
     // Only the runners of Windows and Linux can change their window.
     skip: !_fullSupport,
   );
+
+  testWidgets('the note shortcut reaches the app from outside its window', (
+    tester,
+  ) async {
+    final hotkey = NativeNoteHotkey();
+    final pressed = <Duration>[];
+    hotkey.onPressed = pressed.add;
+    final keys = DynamicLibrary.open('user32.dll')
+        .lookupFunction<
+          Void Function(Uint8, Uint8, Uint32, IntPtr),
+          void Function(int, int, int, int)
+        >('keybd_event');
+    const control = 0x11, shift = 0x10, f11 = 0x7A, up = 2;
+    Future<void> press() async {
+      for (final k in [control, shift, f11]) {
+        keys(k, 0, 0, 0);
+      }
+      for (final k in [f11, shift, control]) {
+        keys(k, 0, up, 0);
+      }
+      for (var i = 0; i < 20 && pressed.isEmpty; i++) {
+        await Future<void>.delayed(const Duration(milliseconds: 100));
+      }
+    }
+
+    expect(await hotkey.register(NoteShortcut.ctrlShiftF11), isTrue);
+    await press();
+    expect(pressed, hasLength(1));
+    expect(pressed.single, lessThan(const Duration(seconds: 2)));
+
+    // Given back: the keys belong to other programs again.
+    pressed.clear();
+    expect(await hotkey.register(NoteShortcut.off), isTrue);
+    await press();
+    expect(pressed, isEmpty);
+    await hotkey.confirm(saved: true);
+    hotkey.onPressed = null;
+  }, skip: !Platform.isWindows);
 }
 
 /// Linux and Windows have every collector; macOS only the portable ones.

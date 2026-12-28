@@ -386,9 +386,7 @@ void main() {
       expect(find.byKey(const Key('stat-cpu')), findsOne);
     });
 
-    testWidgets('the GPU page shows each card\'s temperature and fan', (
-      tester,
-    ) async {
+    testWidgets('the GPU page shows what each card reports', (tester) async {
       final settings = AppSettings.inMemory()
         ..overviewSection = OverviewSection.gpu;
       await pump(
@@ -405,7 +403,14 @@ void main() {
         settings: settings,
         locale: const Locale('de'),
         gpus: [
-          gpu('AMD Radeon RX 7600', engines: {GpuEngineType.graphics: 12}),
+          gpu(
+            'AMD Radeon RX 7600',
+            engines: {GpuEngineType.graphics: 12},
+            hotspot: 49,
+            clockMhz: 2505,
+            watts: 143.4,
+            powerOfBoard: true,
+          ),
           gpu('Intel(R) UHD Graphics', engines: {GpuEngineType.graphics: 3}),
         ],
       );
@@ -420,14 +425,26 @@ void main() {
       expect(inRows('37\u202f°C'), findsOne);
       expect(inRows('Lüfter'), findsOne);
       expect(inRows('0 U/min'), findsOne);
-      // The other card reports nothing: no empty rows.
-      expect(
-        find.byKey(
-          const Key('gpu-sensors-Intel(R) UHD Graphics'),
-          skipOffstage: false,
-        ),
-        findsNothing,
+      expect(inRows('Hotspot'), findsOne);
+      expect(inRows('49\u202f°C'), findsOne);
+      expect(inRows('Takt'), findsOne);
+      expect(inRows('Leistungsaufnahme'), findsOne);
+      expect(inRows('nicht verfügbar'), findsNothing);
+      // The other card reports nothing: it says so, without a zero.
+      final other = find.byKey(
+        const Key('gpu-sensors-Intel(R) UHD Graphics'),
+        skipOffstage: false,
       );
+      Finder inOther(String text) =>
+          find.descendant(of: other, matching: find.textContaining(text));
+      expect(
+        inOther(
+          'Bei dieser Karte nicht verfügbar: Temperatur, Hotspot, Takt, '
+          'Leistungsaufnahme, Lüfter.',
+        ),
+        findsOne,
+      );
+      expect(inOther('0'), findsNothing);
       expect(tester.takeException(), isNull);
     });
 
@@ -542,5 +559,10 @@ extension on GpuSample {
     dedicatedTotalBytes: dedicatedTotalBytes,
     sharedUsedBytes: sharedUsedBytes,
     sharedTotalBytes: sharedTotalBytes,
+    hotspotCelsius: hotspotCelsius,
+    clockMhz: clockMhz,
+    memoryClockMhz: memoryClockMhz,
+    powerWatts: powerWatts,
+    powerOfBoard: powerOfBoard,
   );
 }

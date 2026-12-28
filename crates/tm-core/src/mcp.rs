@@ -46,6 +46,10 @@ pub const READ_TOOLS: &[&str] = &[
     "measurement_export",
 ];
 
+/// The commands that change something, listed after [`READ_TOOLS`]. They
+/// need [`McpAccess::ReadWrite`].
+pub const WRITE_TOOLS: &[&str] = &["add_note"];
+
 /// How far an assistant may go. Writing always includes reading.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum McpAccess {
@@ -54,8 +58,8 @@ pub enum McpAccess {
     Off,
     /// The reading commands.
     Read,
-    /// Reading, and the commands that change something (each confirmed in
-    /// the app). None exists yet.
+    /// Reading, and the commands that change something ([`WRITE_TOOLS`]):
+    /// so far only notes in the app's own history.
     ReadWrite,
 }
 
@@ -91,9 +95,12 @@ pub struct McpSettings {
 impl McpSettings {
     /// Whether `tool` may be used now.
     pub fn allows(&self, tool: &str) -> bool {
-        READ_TOOLS.contains(&tool)
-            && self.access != McpAccess::Off
-            && !self.disabled.iter().any(|d| d == tool)
+        let level = match self.access {
+            McpAccess::Off => false,
+            McpAccess::Read => READ_TOOLS.contains(&tool),
+            McpAccess::ReadWrite => READ_TOOLS.contains(&tool) || WRITE_TOOLS.contains(&tool),
+        };
+        level && !self.disabled.iter().any(|d| d == tool)
     }
 
     /// Reads the settings file; missing or unreadable means the defaults.
@@ -252,6 +259,21 @@ mod tests {
             assert!(READ_TOOLS.iter().all(|t| s.allows(t)));
             assert!(!s.allows("end_process"), "only known commands");
         }
+    }
+
+    #[test]
+    fn writing_commands_need_the_writing_level() {
+        let mut s = McpSettings::default();
+        for (access, allowed) in [
+            (McpAccess::Off, false),
+            (McpAccess::Read, false),
+            (McpAccess::ReadWrite, true),
+        ] {
+            s.access = access;
+            assert!(WRITE_TOOLS.iter().all(|t| s.allows(t) == allowed));
+        }
+        s.disabled = vec!["add_note".into()];
+        assert!(!s.allows("add_note"), "each one can be turned off");
     }
 
     #[test]

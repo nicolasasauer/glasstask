@@ -239,6 +239,17 @@ class GpuSample {
   final PlatformInt64? sharedUsedBytes;
   final PlatformInt64? sharedTotalBytes;
 
+  /// The hottest spot on the chip, in °C. The usual temperature and the
+  /// fan are among the sensors.
+  final double? hotspotCelsius;
+  final int? clockMhz;
+  final int? memoryClockMhz;
+
+  /// Power draw in watts: the whole card's where [`Self::power_of_board`],
+  /// else the GPU chip's alone.
+  final double? powerWatts;
+  final bool powerOfBoard;
+
   const GpuSample({
     required this.id,
     required this.name,
@@ -247,6 +258,11 @@ class GpuSample {
     this.dedicatedTotalBytes,
     this.sharedUsedBytes,
     this.sharedTotalBytes,
+    this.hotspotCelsius,
+    this.clockMhz,
+    this.memoryClockMhz,
+    this.powerWatts,
+    required this.powerOfBoard,
   });
 
   @override
@@ -257,7 +273,12 @@ class GpuSample {
       dedicatedUsedBytes.hashCode ^
       dedicatedTotalBytes.hashCode ^
       sharedUsedBytes.hashCode ^
-      sharedTotalBytes.hashCode;
+      sharedTotalBytes.hashCode ^
+      hotspotCelsius.hashCode ^
+      clockMhz.hashCode ^
+      memoryClockMhz.hashCode ^
+      powerWatts.hashCode ^
+      powerOfBoard.hashCode;
 
   @override
   bool operator ==(Object other) =>
@@ -270,7 +291,12 @@ class GpuSample {
           dedicatedUsedBytes == other.dedicatedUsedBytes &&
           dedicatedTotalBytes == other.dedicatedTotalBytes &&
           sharedUsedBytes == other.sharedUsedBytes &&
-          sharedTotalBytes == other.sharedTotalBytes;
+          sharedTotalBytes == other.sharedTotalBytes &&
+          hotspotCelsius == other.hotspotCelsius &&
+          clockMhz == other.clockMhz &&
+          memoryClockMhz == other.memoryClockMhz &&
+          powerWatts == other.powerWatts &&
+          powerOfBoard == other.powerOfBoard;
 }
 
 /// One network adapter, as sent to Dart.
@@ -369,6 +395,17 @@ class ProcessSample {
   final PlatformInt64? netReceivedBytesPerSec;
   final PlatformInt64? netSentBytesPerSec;
 
+  /// Graphics memory in bytes: on the card ("dedicated", VRAM) and in main
+  /// memory used by the GPU ("shared"). `None` where unknown.
+  final PlatformInt64? gpuDedicatedBytes;
+  final PlatformInt64? gpuSharedBytes;
+
+  /// Load of the busiest thread, percent of **one** logical processor,
+  /// 0–100: near 100, that thread holds the program back even where
+  /// `cpu_percent` is low. `None` where unknown (macOS; on Linux also
+  /// for processes that use next to no CPU).
+  final double? busiestThreadPercent;
+
   const ProcessSample({
     required this.pid,
     this.parentPid,
@@ -383,6 +420,9 @@ class ProcessSample {
     this.swapBytes,
     this.netReceivedBytesPerSec,
     this.netSentBytesPerSec,
+    this.gpuDedicatedBytes,
+    this.gpuSharedBytes,
+    this.busiestThreadPercent,
   });
 
   @override
@@ -399,7 +439,10 @@ class ProcessSample {
       startTimeS.hashCode ^
       swapBytes.hashCode ^
       netReceivedBytesPerSec.hashCode ^
-      netSentBytesPerSec.hashCode;
+      netSentBytesPerSec.hashCode ^
+      gpuDedicatedBytes.hashCode ^
+      gpuSharedBytes.hashCode ^
+      busiestThreadPercent.hashCode;
 
   @override
   bool operator ==(Object other) =>
@@ -418,7 +461,10 @@ class ProcessSample {
           startTimeS == other.startTimeS &&
           swapBytes == other.swapBytes &&
           netReceivedBytesPerSec == other.netReceivedBytesPerSec &&
-          netSentBytesPerSec == other.netSentBytesPerSec;
+          netSentBytesPerSec == other.netSentBytesPerSec &&
+          gpuDedicatedBytes == other.gpuDedicatedBytes &&
+          gpuSharedBytes == other.gpuSharedBytes &&
+          busiestThreadPercent == other.busiestThreadPercent;
 }
 
 /// One program's frame rate and frame times, as sent to Dart.

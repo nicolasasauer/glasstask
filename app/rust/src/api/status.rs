@@ -39,6 +39,7 @@ pub enum StatusEventKind {
     CrashReport,
     BigFile,
     CacheGrew,
+    Note,
 }
 
 /// One process in the span described.
@@ -280,6 +281,7 @@ same_enum!(
         CrashReport,
         BigFile,
         CacheGrew,
+        Note
     ]
 );
 same_enum!(

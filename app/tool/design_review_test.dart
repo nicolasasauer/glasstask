@@ -179,7 +179,7 @@ void main() {
             pixelRatio: _ratio,
             locale: Locale(lang),
             sources: DemoSources(),
-            game: game,
+            frameRates: game,
             configure: (s) => s.overviewSection = OverviewSection.gpu,
           );
           final name = game ? 'frames' : 'frames-no-rights';
