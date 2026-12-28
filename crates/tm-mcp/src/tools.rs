@@ -6,7 +6,7 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use serde_json::{json, Map, Value};
 use tm_core::actions::ProcessRef;
-use tm_core::history_store::HistoryStore;
+use tm_core::history_store::{DeviceKind, DeviceSeries, HistoryStore};
 use tm_core::mcp::McpSettings;
 use tm_core::{Collector, SystemSnapshot};
 
@@ -103,8 +103,11 @@ pub fn definitions() -> Vec<Value> {
             "system_overview",
             "System overview",
             "What the computer is doing right now: CPU (total and per core), memory and swap, \
-             paging, each drive's activity, network traffic, GPU usage and video memory, the \
-             number of processes and the five busiest (this app's own marked self). \
+             paging, each drive's activity, network traffic, the number of processes and the \
+             five busiest (this app's own marked self). Per graphics card: usage, video \
+             memory, temperature, hotspot temperature, clocks, power draw (chip_power_watts: \
+             the GPU chip; board_power_watts: the whole card) and fan. What a card or its \
+             driver doesn't report is null and listed in not_available; it is never 0. \
              cpu.unattributed_percent is the CPU no process explains.",
             none.clone(),
         ),
@@ -154,7 +157,10 @@ pub fn definitions() -> Vec<Value> {
             "System history",
             "CPU, memory, swap, disk, network and GPU over the last minutes, hours or days, \
              from the local history (average and maximum per interval, so short spikes stay \
-             visible). Use it to find out when the computer was busy.",
+             visible). graphics_cards has each card's temperature, hotspot, clock, power \
+             draw (the whole card's where reported, else the chip's) and fan per interval; \
+             a value a card has no history of is listed in its not_available, never given \
+             as 0. Use it to find out when the computer was busy, or how a game used it.",
             json!({"type": "object", "properties": {
                 "minutes": minutes(60, "to look"),
                 "points": limit(30, 240),
@@ -405,12 +411,126 @@ fn system_overview(ctx: &mut Context) -> Result<Value, String> {
                     put(&mut m, "usage_percent", g.usage().map(r1));
                     put(&mut m, "video_memory_used_mib", g.dedicated_used.map(mib));
                     put(&mut m, "video_memory_total_mib", g.dedicated_total.map(mib));
+                    gpu_telemetry(&mut m, &g.telemetry);
                     Value::Object(m)
                 })
                 .collect(),
         );
     }
     Ok(out)
+}
+
+/// Every value of a graphics card's telemetry; what it doesn't report is
+/// null and named in `not_available`, so it can't be taken for a zero.
+fn gpu_telemetry(m: &mut Map<String, Value>, t: &tm_core::GpuTelemetry) {
+    let values: [(&str, Value); 7] = [
+        ("temperature_celsius", json!(t.celsius.map(r1))),
+        ("hotspot_celsius", json!(t.hotspot_celsius.map(r1))),
+        ("clock_mhz", json!(t.clock_mhz)),
+        ("memory_clock_mhz", json!(t.memory_clock_mhz)),
+        ("chip_power_watts", json!(t.chip_watts.map(r1))),
+        ("board_power_watts", json!(t.board_watts.map(r1))),
+        ("fan_rpm", json!(t.fan_rpm)),
+    ];
+    let missing: Vec<&str> = values
+        .iter()
+        .filter(|(_, v)| v.is_null())
+        .map(|(k, _)| *k)
+        .collect();
+    if !missing.is_empty() {
+        m.insert("not_available".into(), json!(missing));
+    }
+    for (key, value) in values {
+        m.insert(key.into(), value);
+    }
+}
+
+/// Each graphics card's stored temperature, hotspot, clock, power draw and
+/// fan, in the intervals of [`history`].
+fn gpu_history(devices: &[DeviceSeries], from: u64, span: u64) -> Vec<Value> {
+    // The cards by id, from the lines that carry it.
+    let mut cards: Vec<(&str, &str)> = Vec::new();
+    for d in devices {
+        let id = match d.kind {
+            DeviceKind::GpuEngine => d.device.split('\0').next().unwrap_or_default(),
+            DeviceKind::GpuHotspot | DeviceKind::GpuClock | DeviceKind::GpuPower => &d.device,
+            _ => continue,
+        };
+        if !cards.iter().any(|(known, _)| *known == id) {
+            cards.push((id, d.label.as_deref().unwrap_or(id)));
+        }
+    }
+    // Temperatures and fans are stored per sensor chip: `gpu@<name>` on
+    // Windows (a second card of that name `gpu@<name> #2`), a chip ending
+    // in the card's id or just the driver's name on Linux.
+    let gpu_chips: Vec<&str> = devices
+        .iter()
+        .filter(|d| d.kind == DeviceKind::Temperature)
+        .filter_map(|d| d.device.strip_prefix("gpu\0"))
+        .collect();
+    let single = cards.len() == 1 && gpu_chips.len() == 1;
+    cards
+        .iter()
+        .enumerate()
+        .map(|(i, &(id, name))| {
+            let twin = cards[..i].iter().filter(|(_, n)| *n == name).count();
+            let by_name = match twin {
+                0 => format!("gpu@{name}"),
+                n => format!("gpu@{name} #{}", n + 1),
+            };
+            let chip = gpu_chips
+                .iter()
+                .copied()
+                .find(|c| single || *c == by_name || c.ends_with(&format!("@{id}")));
+            let of_chip = |d: &DeviceSeries| match d.kind {
+                DeviceKind::Temperature => d.device.strip_prefix("gpu\0") == chip,
+                DeviceKind::Fan => d.device.rsplit_once(':').map(|(c, _)| c) == chip,
+                _ => false,
+            };
+            let mut points: std::collections::BTreeMap<u64, Map<String, Value>> =
+                Default::default();
+            let mut missing = Vec::new();
+            for (kind, key, unit) in [
+                (DeviceKind::Temperature, "temperature", "celsius"),
+                (DeviceKind::GpuHotspot, "hotspot", "celsius"),
+                (DeviceKind::GpuClock, "clock", "mhz"),
+                (DeviceKind::GpuPower, "power", "watts"),
+                (DeviceKind::Fan, "fan", "rpm"),
+            ] {
+                let line = devices
+                    .iter()
+                    .find(|d| d.kind == kind && (d.device == id || (chip.is_some() && of_chip(d))));
+                let Some(line) = line else {
+                    missing.push(key);
+                    continue;
+                };
+                for p in &line.points {
+                    let (start, _) = interval_of(p.timestamp_ms, from, span);
+                    let m = points.entry(start).or_default();
+                    m.insert(format!("{key}_avg_{unit}"), json!(r1(p.avg)));
+                    m.insert(format!("{key}_max_{unit}"), json!(r1(p.max)));
+                }
+            }
+            let mut m = Map::new();
+            m.insert("name".into(), json!(name));
+            if !missing.is_empty() {
+                m.insert("not_available".into(), json!(missing));
+            }
+            m.insert(
+                "points".into(),
+                points
+                    .into_iter()
+                    .map(|(start, values)| {
+                        let mut m = Map::new();
+                        m.insert("time".into(), json!(iso(start)));
+                        m.extend(values);
+                        Value::Object(m)
+                    })
+                    .collect(),
+            );
+            Value::Object(m)
+        })
+        .collect()
 }
 
 fn list_processes(args: &Value, ctx: &mut Context) -> Result<Value, String> {
@@ -653,7 +773,11 @@ fn history(args: &Value, ctx: &Context, settings: &McpSettings) -> Result<Value,
             continue;
         }
         let span = ((to - from) / u64::from(points.max(1))).max(1);
-        return Ok(json!({
+        let devices = store
+            .device_points(from, to, points)
+            .map_err(|e| e.to_string())?;
+        let graphics_cards = gpu_history(&devices, from, span);
+        let mut out = json!({
             "source": source,
             "from": iso(from),
             "to": iso(to),
@@ -680,7 +804,11 @@ fn history(args: &Value, ctx: &Context, settings: &McpSettings) -> Result<Value,
                 put(&mut m, "gpu_max_percent", p.gpu_max.map(r1));
                 Value::Object(m)
             }).collect::<Vec<_>>(),
-        }));
+        });
+        if !graphics_cards.is_empty() {
+            out["graphics_cards"] = json!(graphics_cards);
+        }
+        return Ok(out);
     }
     Err(format!(
         "The history has nothing for the last {minutes} minutes{}.",
@@ -1094,6 +1222,70 @@ mod tests {
         ] {
             assert!(!is_network_or_device_path(path), "{path}");
         }
+    }
+
+    #[test]
+    fn a_graphics_cards_missing_values_are_named_not_zero() {
+        let mut m = Map::new();
+        gpu_telemetry(
+            &mut m,
+            &tm_core::GpuTelemetry {
+                celsius: Some(61.04),
+                fan_rpm: Some(0),
+                ..Default::default()
+            },
+        );
+        assert_eq!(m["temperature_celsius"], 61.0);
+        assert_eq!(m["fan_rpm"], 0, "stands still, which is a reading");
+        assert!(m["hotspot_celsius"].is_null());
+        assert_eq!(
+            m["not_available"],
+            json!([
+                "hotspot_celsius",
+                "clock_mhz",
+                "memory_clock_mhz",
+                "chip_power_watts",
+                "board_power_watts"
+            ])
+        );
+    }
+
+    #[test]
+    fn history_gives_each_graphics_card_its_own_values() {
+        let line = |kind, device: &str, label: Option<&str>, avg: f32| DeviceSeries {
+            kind,
+            device: device.into(),
+            label: label.map(Into::into),
+            points: vec![tm_core::history_store::DevicePoint {
+                timestamp_ms: 61_000,
+                avg,
+                max: avg + 5.0,
+            }],
+        };
+        let r = gpu_history(
+            &[
+                line(DeviceKind::GpuEngine, "a\0graphics", Some("Card"), 90.0),
+                line(DeviceKind::GpuEngine, "b\0graphics", Some("Built-in"), 1.0),
+                line(DeviceKind::Temperature, "gpu\0gpu@Card", Some("Card"), 60.0),
+                line(DeviceKind::Temperature, "cpu\0k10temp", None, 70.0),
+                line(DeviceKind::Fan, "gpu@Card:1", Some("Card"), 900.0),
+                line(DeviceKind::GpuHotspot, "a", Some("Card"), 75.0),
+                line(DeviceKind::GpuPower, "a", Some("Card"), 150.0),
+            ],
+            0,
+            60_000,
+        );
+        assert_eq!(r.len(), 2);
+        assert_eq!(r[0]["name"], "Card");
+        assert_eq!(r[0]["not_available"], json!(["clock"]));
+        let p = &r[0]["points"][0];
+        assert_eq!(p["time"], "1970-01-01T00:01:00Z");
+        assert_eq!(p["temperature_avg_celsius"], 60.0);
+        assert_eq!(p["hotspot_max_celsius"], 80.0);
+        assert_eq!(p["power_avg_watts"], 150.0);
+        assert_eq!(p["fan_max_rpm"], 905.0);
+        assert_eq!(r[1]["points"], json!([]));
+        assert_eq!(r[1]["not_available"].as_array().unwrap().len(), 5);
     }
 
     #[test]

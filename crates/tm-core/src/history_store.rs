@@ -90,6 +90,14 @@ pub enum DeviceKind {
     NetworkReceived = 8,
     /// An adapter's sent bytes per second.
     NetworkSent = 9,
+    /// A graphics card's hottest spot, in °C; the device is the card's id
+    /// here and in the next two, the label its name.
+    GpuHotspot = 20,
+    /// A graphics card's clock, in MHz.
+    GpuClock = 21,
+    /// A graphics card's power draw, in watts (see
+    /// [`crate::GpuTelemetry::watts`]).
+    GpuPower = 22,
 }
 
 impl DeviceKind {
@@ -105,6 +113,9 @@ impl DeviceKind {
             7 => Some(Self::BatteryPower),
             8 => Some(Self::NetworkReceived),
             9 => Some(Self::NetworkSent),
+            20 => Some(Self::GpuHotspot),
+            21 => Some(Self::GpuClock),
+            22 => Some(Self::GpuPower),
             _ => None,
         }
     }
@@ -308,11 +319,32 @@ fn device_values(s: &SystemSnapshot) -> Vec<DeviceValue> {
                 value,
             });
         }
+        gpu_values(g, &mut out);
     }
     if let Some(sensors) = &s.sensors {
         sensor_values(sensors, &mut out);
     }
     out
+}
+
+/// What a graphics card reports about itself beyond its temperature and
+/// fan, which are among the sensors; nothing for what it doesn't report.
+fn gpu_values(g: &crate::GpuSnapshot, out: &mut Vec<DeviceValue>) {
+    let t = &g.telemetry;
+    for (kind, value) in [
+        (DeviceKind::GpuHotspot, t.hotspot_celsius),
+        (DeviceKind::GpuClock, t.clock_mhz.map(|v| v as f32)),
+        (DeviceKind::GpuPower, t.watts()),
+    ] {
+        if let Some(value) = value {
+            out.push(DeviceValue {
+                kind,
+                device: g.id.clone(),
+                label: Some(g.name.clone()),
+                value,
+            });
+        }
+    }
 }
 
 /// The sensors as they are kept: one temperature per chip (its hottest
@@ -1862,9 +1894,10 @@ const PROCESSES_PER_BUCKET: f64 = 45.0;
 const BYTES_PER_BUCKET_PROCESS: f64 = 60.0;
 /// Drives, adapters, GPU engine types and sensors stored one by one: a
 /// typical PC has a drive or two, an adapter or two, a few engine types,
-/// a few temperature chips, a fan or two and the CPU clock's two lines
-/// (an adapter counts twice: download and upload).
-const DEVICES: f64 = 10.0;
+/// a few temperature chips, a fan or two, the CPU clock's two lines and a
+/// graphics card's hotspot, clock and power (an adapter counts twice:
+/// download and upload).
+const DEVICES: f64 = 13.0;
 const BYTES_PER_DEVICE_VALUE: f64 = 75.0;
 const BYTES_PER_BUCKET_DEVICE: f64 = 88.0;
 
@@ -2184,6 +2217,41 @@ mod tests {
         assert_eq!(series[0].points.len(), 2);
         assert_eq!(series[0].points[0].max, 45.0);
         assert!((series[0].points[1].avg - 5.0).abs() < 0.01);
+    }
+
+    #[test]
+    fn keeps_what_a_graphics_card_reports_and_nothing_else() {
+        let gpu = crate::GpuSnapshot {
+            id: "0000:03:00.0".into(),
+            name: "GPU".into(),
+            engines: Vec::new(),
+            dedicated_used: None,
+            dedicated_total: None,
+            shared_used: None,
+            shared_total: None,
+            telemetry: crate::GpuTelemetry {
+                hotspot_celsius: Some(78.0),
+                chip_watts: Some(140.0),
+                board_watts: Some(165.0),
+                ..Default::default()
+            },
+        };
+        let mut values = Vec::new();
+        gpu_values(&gpu, &mut values);
+        let kept: Vec<_> = values
+            .into_iter()
+            .map(|d| (d.kind, d.device, d.label, d.value))
+            .collect();
+        let id = || "0000:03:00.0".to_string();
+        let name = || Some("GPU".to_string());
+        // No clock line: the card doesn't report one.
+        assert_eq!(
+            kept,
+            [
+                (DeviceKind::GpuHotspot, id(), name(), 78.0),
+                (DeviceKind::GpuPower, id(), name(), 165.0),
+            ]
+        );
     }
 
     #[test]
