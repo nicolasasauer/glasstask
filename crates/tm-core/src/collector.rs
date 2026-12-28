@@ -113,17 +113,18 @@ impl Collector {
     }
 
     /// Whether this program counts the network traffic of every process
-    /// itself.
+    /// itself; not while its event session is interrupted.
     pub fn counts_all_network(&self) -> bool {
         self.process_net
             .as_ref()
-            .is_some_and(|r| r.coverage() == NetCoverage::All)
+            .is_some_and(|r| r.is_counting() && r.coverage() == NetCoverage::All)
     }
 
     /// Whether this program counts the real disk traffic of every process
-    /// itself (Windows, as administrator).
+    /// itself (Windows, as administrator); not while its event session is
+    /// interrupted.
     pub fn counts_disk(&self) -> bool {
-        self.process_disk.is_some()
+        self.process_disk.as_ref().is_some_and(|r| r.is_counting())
     }
 
     /// Whether this program measures the frame times of every program
@@ -227,13 +228,14 @@ impl Collector {
         if !cfg!(windows) {
             return true;
         }
-        let reading = match (&mut self.process_disk, &self.service_net) {
-            (Some(r), _) => Some(r.read(self.threads.threads())),
-            (None, Some(dir)) => {
-                crate::process_disk::read_live(dir, now_ms(), SERVICE_NET_MAX_AGE_MS)
-            }
-            (None, None) => None,
-        };
+        let own = self
+            .process_disk
+            .as_mut()
+            .and_then(|r| r.read(self.threads.threads()));
+        let reading = own.or_else(|| {
+            let dir = self.service_net.as_ref()?;
+            crate::process_disk::read_live(dir, now_ms(), SERVICE_NET_MAX_AGE_MS)
+        });
         let Some(reading) = reading else {
             return false;
         };
@@ -250,7 +252,7 @@ impl Collector {
     /// reading while it runs, else counted here for the processes that can
     /// be looked into (Linux: the user's own).
     fn apply_network(&mut self, list: &mut [ProcessSnapshot]) {
-        let own = self.process_net.as_mut().map(|r| r.read());
+        let own = self.process_net.as_mut().and_then(|r| r.read());
         let service = match &self.service_net {
             Some(dir) if !self.counts_all_network() => {
                 crate::process_net::read_live(dir, now_ms(), SERVICE_NET_MAX_AGE_MS)

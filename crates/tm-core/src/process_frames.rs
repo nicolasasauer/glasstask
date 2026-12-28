@@ -25,6 +25,8 @@
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::path::Path;
 
+use crate::etw::Restarts;
+
 /// What averages, the 1 % low and the longest frame look back on.
 pub const WINDOW_MS: u64 = 60_000;
 
@@ -80,7 +82,7 @@ pub struct FramesSnapshot {
 /// Which component reported a present.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 #[cfg_attr(not(windows), allow(dead_code))]
-enum Via {
+pub(crate) enum Via {
     /// Direct3D: exactly one event per frame.
     Runtime,
     /// The graphics kernel: also sees Direct3D's presents once more.
@@ -91,7 +93,7 @@ enum Via {
 /// and when (milliseconds since the Unix epoch).
 #[derive(Debug, Clone, Copy, PartialEq)]
 #[cfg_attr(not(windows), allow(dead_code))]
-struct Present {
+pub(crate) struct Present {
     pid: u32,
     via: Via,
     chain: u64,
@@ -280,12 +282,8 @@ fn is_compositor(name: &str) -> bool {
 pub struct FrameReader {
     source: imp::Source,
     stats: FrameStats,
-    /// When a source that ended was last started again.
-    restarted: Option<std::time::Instant>,
+    restarts: Restarts,
 }
-
-/// How long to wait before starting an ended source once more.
-const RESTART_AFTER: std::time::Duration = std::time::Duration::from_secs(30);
 
 impl FrameReader {
     /// Starts listening, or `None` where this platform or these rights give
@@ -294,7 +292,7 @@ impl FrameReader {
         Some(Self {
             source: imp::Source::start()?,
             stats: FrameStats::default(),
-            restarted: None,
+            restarts: Restarts::default(),
         })
     }
 
@@ -302,10 +300,9 @@ impl FrameReader {
     /// nothing is measured because someone ended the source.
     pub fn read(&mut self, processes: &[crate::ProcessSnapshot]) -> Option<FramesSnapshot> {
         if !self.source.is_alive() {
-            if self.restarted.is_some_and(|t| t.elapsed() < RESTART_AFTER) {
+            if !self.restarts.due() {
                 return None;
             }
-            self.restarted = Some(std::time::Instant::now());
             self.source = imp::Source::start()?;
             self.stats = FrameStats::default();
         }
@@ -424,28 +421,16 @@ fn pointer(data: &[u8], at: usize, size: usize) -> Option<u64> {
 
 #[cfg(windows)]
 mod imp {
-    use std::sync::atomic::{AtomicU32, Ordering};
-    use std::sync::{Arc, Mutex};
-
     use windows_sys::core::GUID;
-    use windows_sys::Win32::Foundation::{
-        CloseHandle, GetLastError, ERROR_ALREADY_EXISTS, ERROR_INVALID_PARAMETER, ERROR_MORE_DATA,
-        ERROR_SUCCESS,
-    };
+    use windows_sys::Win32::Foundation::ERROR_SUCCESS;
     use windows_sys::Win32::System::Diagnostics::Etw::{
-        CloseTrace, ControlTraceW, EnableTraceEx2, OpenTraceW, ProcessTrace, QueryAllTracesW,
-        StartTraceW, CONTROLTRACE_HANDLE, ENABLE_TRACE_PARAMETERS,
+        EnableTraceEx2, CONTROLTRACE_HANDLE, ENABLE_TRACE_PARAMETERS,
         ENABLE_TRACE_PARAMETERS_VERSION_2, EVENT_CONTROL_CODE_ENABLE_PROVIDER,
-        EVENT_FILTER_DESCRIPTOR, EVENT_FILTER_TYPE_EVENT_ID, EVENT_HEADER_FLAG_32_BIT_HEADER,
-        EVENT_RECORD, EVENT_TRACE_CONTROL_STOP, EVENT_TRACE_LOGFILEW, EVENT_TRACE_PROPERTIES,
-        EVENT_TRACE_REAL_TIME_MODE, PROCESSTRACE_HANDLE, PROCESS_TRACE_MODE_EVENT_RECORD,
-        PROCESS_TRACE_MODE_REAL_TIME, WNODE_FLAG_TRACED_GUID,
-    };
-    use windows_sys::Win32::System::Threading::{
-        OpenProcess, QueryFullProcessImageNameW, PROCESS_QUERY_LIMITED_INFORMATION,
+        EVENT_FILTER_DESCRIPTOR, EVENT_FILTER_TYPE_EVENT_ID,
     };
 
     use super::{Present, Via};
+    use crate::etw::{Event, Listener, Session};
 
     /// One provider and the events wanted from it.
     struct Provider {
@@ -485,131 +470,6 @@ mod imp {
     /// Events kept at most between two readings, should nobody read.
     const MAX_WAITING: usize = 100_000;
 
-    type Shared = Arc<Mutex<Vec<Present>>>;
-
-    pub struct Source {
-        waiting: Shared,
-        name: Vec<u16>,
-        thread: Option<std::thread::JoinHandle<()>>,
-    }
-
-    // SAFETY: the handles are plain numbers, usable from any thread.
-    unsafe impl Send for Source {}
-
-    /// What every session's name begins with.
-    const SESSION: &str = "GlassTask frames (";
-
-    fn program_of(path: &std::path::Path) -> Option<String> {
-        Some(path.file_stem()?.to_string_lossy().into_owned())
-    }
-
-    /// A session name of its own for every source: Windows allows one
-    /// session per name, and the app, the service and several MCP servers
-    /// can measure at once.
-    fn session_name() -> Vec<u16> {
-        static COUNT: AtomicU32 = AtomicU32::new(1);
-        let program = std::env::current_exe()
-            .ok()
-            .and_then(|p| program_of(&p))
-            .unwrap_or_else(|| "glasstask".into());
-        let n = COUNT.fetch_add(1, Ordering::Relaxed);
-        wide(&format!("{SESSION}{program} {} {n})", std::process::id()))
-    }
-
-    fn wide(s: &str) -> Vec<u16> {
-        s.encode_utf16().chain(Some(0)).collect()
-    }
-
-    /// The program and process a session belongs to, from its name.
-    pub(super) fn owner(session: &str) -> Option<(&str, u32)> {
-        let inner = session.strip_prefix(SESSION)?.strip_suffix(')')?;
-        let (rest, n) = inner.rsplit_once(' ')?;
-        n.parse::<u32>().ok()?;
-        let (program, pid) = rest.rsplit_once(' ')?;
-        Some((program, pid.parse().ok()?))
-    }
-
-    /// Whether process `pid` still runs `program`. One that may not be
-    /// looked at counts as running.
-    pub(super) fn is_running(program: &str, pid: u32) -> bool {
-        let mut path = [0u16; 1024];
-        let mut len = path.len() as u32;
-        // SAFETY: the buffer is as long as said; the handle is closed.
-        unsafe {
-            let process = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, pid);
-            if process.is_null() {
-                return GetLastError() != ERROR_INVALID_PARAMETER;
-            }
-            let found = QueryFullProcessImageNameW(process, 0, path.as_mut_ptr(), &mut len) != 0;
-            CloseHandle(process);
-            if !found {
-                return true;
-            }
-        }
-        let path = String::from_utf16_lossy(&path[..len as usize]);
-        program_of(std::path::Path::new(&path)).is_none_or(|p| p.eq_ignore_ascii_case(program))
-    }
-
-    /// Ends the sessions of runs that crashed: Windows keeps a session
-    /// until someone stops it, and allows only a limited number.
-    fn stop_leftovers() {
-        const MOST: usize = 64;
-        let mut found: Vec<Box<Properties>> = (0..MOST).map(|_| properties()).collect();
-        let mut pointers: Vec<*mut EVENT_TRACE_PROPERTIES> = found
-            .iter_mut()
-            .map(|p| (&mut **p as *mut Properties).cast())
-            .collect();
-        let mut count = 0;
-        // SAFETY: each pointer is to properties with room for the name.
-        let status = unsafe { QueryAllTracesW(pointers.as_mut_ptr(), MOST as u32, &mut count) };
-        // With more sessions than asked for, the first ones are filled in.
-        if status != ERROR_SUCCESS && status != ERROR_MORE_DATA {
-            return;
-        }
-        for p in found.iter().take(count as usize) {
-            let len = p.name.iter().position(|&c| c == 0).unwrap_or(0);
-            let name = String::from_utf16_lossy(&p.name[..len]);
-            if owner(&name).is_some_and(|(program, pid)| !is_running(program, pid)) {
-                stop(&wide(&name));
-            }
-        }
-    }
-
-    /// Properties with room for the session name behind them.
-    #[repr(C)]
-    struct Properties {
-        props: EVENT_TRACE_PROPERTIES,
-        name: [u16; 256],
-    }
-
-    fn properties() -> Box<Properties> {
-        // SAFETY: all-zero is a valid EVENT_TRACE_PROPERTIES.
-        let mut p: Box<Properties> = Box::new(unsafe { std::mem::zeroed() });
-        p.props.Wnode.BufferSize = std::mem::size_of::<Properties>() as u32;
-        p.props.Wnode.Flags = WNODE_FLAG_TRACED_GUID;
-        p.props.Wnode.ClientContext = 1; // QPC time stamps
-        p.props.LogFileMode = EVENT_TRACE_REAL_TIME_MODE;
-        p.props.BufferSize = 64; // KB
-        p.props.MinimumBuffers = 4;
-        p.props.MaximumBuffers = 32;
-        p.props.FlushTimer = 1; // second
-        p.props.LoggerNameOffset = std::mem::offset_of!(Properties, name) as u32;
-        p
-    }
-
-    fn stop(name: &[u16]) {
-        let mut p = properties();
-        // SAFETY: the name is NUL-terminated, the properties sized above.
-        unsafe {
-            ControlTraceW(
-                CONTROLTRACE_HANDLE { Value: 0 },
-                name.as_ptr(),
-                &mut p.props,
-                EVENT_TRACE_CONTROL_STOP,
-            );
-        }
-    }
-
     /// Turns on `provider` for its present events only.
     fn enable(session: CONTROLTRACE_HANDLE, provider: &Provider) -> bool {
         // EVENT_FILTER_EVENT_ID: FilterIn, a reserved byte, the count, ids.
@@ -642,165 +502,46 @@ mod imp {
         status == ERROR_SUCCESS
     }
 
-    impl Source {
-        pub fn start() -> Option<Self> {
-            stop_leftovers();
-            let name = session_name();
-            let mut session = CONTROLTRACE_HANDLE { Value: 0 };
-            let mut started = || {
-                let mut p = properties();
-                // SAFETY: as in [stop].
-                unsafe { StartTraceW(&mut session, name.as_ptr(), &mut p.props) }
-            };
-            let mut status = started();
-            if status == ERROR_ALREADY_EXISTS {
-                // Left behind by a crashed run that had the same process ID.
-                stop(&name);
-                status = started();
-            }
-            // ERROR_ACCESS_DENIED without administrator rights.
-            if status != ERROR_SUCCESS {
-                return None;
-            }
-            // Each is worth having without the others.
-            let enabled = PROVIDERS.iter().filter(|p| enable(session, p)).count();
-            if enabled == 0 {
-                stop(&name);
-                return None;
-            }
-            let waiting: Shared = Arc::default();
-            let context = Arc::into_raw(waiting.clone()) as usize;
-            let consumer_name = name.clone();
-            let thread = std::thread::Builder::new()
-                .name("tm-process-frames".into())
-                .spawn(move || consume(consumer_name, context));
-            let Ok(thread) = thread else {
-                // SAFETY: the reference handed to the thread is taken back.
-                drop(unsafe { Arc::from_raw(context as *const Mutex<Vec<Present>>) });
-                stop(&name);
-                return None;
-            };
-            Some(Self {
-                waiting,
-                name,
-                thread: Some(thread),
-            })
-        }
-
-        /// Whether events still come: anyone with the rights can stop the
-        /// session.
-        pub fn is_alive(&self) -> bool {
-            self.thread.as_ref().is_some_and(|t| !t.is_finished())
-        }
-
-        /// Processor time used for receiving the events.
-        #[cfg(test)]
-        pub fn cpu_time(&self) -> std::time::Duration {
-            use std::os::windows::io::AsRawHandle;
-            use windows_sys::Win32::Foundation::FILETIME;
-            use windows_sys::Win32::System::Threading::GetThreadTimes;
-            let thread = self.thread.as_ref().expect("the thread runs");
-            let zero = FILETIME {
-                dwLowDateTime: 0,
-                dwHighDateTime: 0,
-            };
-            let mut t = [zero; 4];
-            let [created, exited, kernel, user] = &mut t;
-            // SAFETY: the thread's handle is valid, the times are writable.
-            unsafe { GetThreadTimes(thread.as_raw_handle(), created, exited, kernel, user) };
-            let ticks =
-                |f: &FILETIME| (u64::from(f.dwHighDateTime) << 32) | u64::from(f.dwLowDateTime);
-            std::time::Duration::from_nanos((ticks(kernel) + ticks(user)) * 100)
-        }
-
-        /// Stops the session as another program could.
-        #[cfg(test)]
-        pub fn stop_from_outside(&self) {
-            stop(&self.name);
-        }
-
-        pub fn take(&mut self) -> Vec<Present> {
-            std::mem::take(&mut *self.waiting.lock().unwrap_or_else(|e| e.into_inner()))
-        }
-    }
-
-    impl Drop for Source {
-        fn drop(&mut self) {
-            stop(&self.name); // ends ProcessTrace on the thread
-            if let Some(t) = self.thread.take() {
-                let _ = t.join();
-            }
-        }
-    }
-
-    /// Reads the session's events until it is stopped. `context` is a
-    /// reference to the shared list, given up when done.
-    fn consume(mut name: Vec<u16>, context: usize) {
-        // SAFETY: all-zero is a valid EVENT_TRACE_LOGFILEW.
-        let mut log: EVENT_TRACE_LOGFILEW = unsafe { std::mem::zeroed() };
-        log.LoggerName = name.as_mut_ptr();
-        log.Anonymous1.ProcessTraceMode =
-            PROCESS_TRACE_MODE_REAL_TIME | PROCESS_TRACE_MODE_EVENT_RECORD;
-        log.Anonymous2.EventRecordCallback = Some(on_event);
-        log.Context = context as *mut _;
-        // SAFETY: `log` and the name live until ProcessTrace returns.
-        unsafe {
-            let handle: PROCESSTRACE_HANDLE = OpenTraceW(&mut log);
-            if handle.Value != u64::MAX {
-                ProcessTrace(&handle, 1, std::ptr::null(), std::ptr::null());
-                CloseTrace(handle);
-            }
-            drop(Arc::from_raw(context as *const Mutex<Vec<Present>>));
-        }
-    }
-
     /// 1601 to 1970 in the 100 ns steps of Windows' file times.
     const UNIX_EPOCH: i64 = 116_444_736_000_000_000;
 
-    unsafe extern "system" fn on_event(record: *mut EVENT_RECORD) {
-        // SAFETY: ETW passes a valid record for the duration of the call;
-        // its context is the list kept alive by [consume].
-        let record = unsafe { &*record };
-        let header = &record.EventHeader;
-        let a = &header.ProviderId;
-        let Some(provider) = PROVIDERS.iter().find(|p| {
-            let b = &p.id;
-            (a.data1, a.data2, a.data3, a.data4) == (b.data1, b.data2, b.data3, b.data4)
-        }) else {
-            return;
-        };
-        if !provider.events.contains(&header.EventDescriptor.Id) || record.UserData.is_null() {
-            return;
+    pub struct Frames;
+
+    impl Listener for Frames {
+        const KIND: &'static str = "frames";
+        type Item = Present;
+        type Kept = Vec<Present>;
+
+        /// Each provider is worth having without the others.
+        fn enable(session: CONTROLTRACE_HANDLE) -> bool {
+            PROVIDERS.iter().filter(|p| enable(session, p)).count() > 0
         }
-        // SAFETY: UserData holds UserDataLength bytes.
-        let data = unsafe {
-            std::slice::from_raw_parts(record.UserData as *const u8, record.UserDataLength as usize)
-        };
-        let pointer_size = if u32::from(header.Flags) & EVENT_HEADER_FLAG_32_BIT_HEADER != 0 {
-            4
-        } else {
-            8
-        };
-        let chain = match provider.via {
-            Via::Runtime => super::parse_runtime_present(data, pointer_size),
-            Via::Kernel => super::parse_kernel_present(data, pointer_size),
-        };
-        let Some(chain) = chain else {
-            return;
-        };
-        let present = Present {
-            pid: header.ProcessId,
-            via: provider.via,
-            chain,
-            at_ms: (header.TimeStamp - UNIX_EPOCH) as f64 / 10_000.0,
-        };
-        // SAFETY: see above.
-        let waiting = unsafe { &*(record.UserContext as *const Mutex<Vec<Present>>) };
-        let mut waiting = waiting.lock().unwrap_or_else(|e| e.into_inner());
-        if waiting.len() < MAX_WAITING {
-            waiting.push(present);
+
+        fn parse(event: &Event) -> Option<Present> {
+            let provider = PROVIDERS.iter().find(|p| event.is_from(&p.id))?;
+            if !provider.events.contains(&event.id()) {
+                return None;
+            }
+            let chain = match provider.via {
+                Via::Runtime => super::parse_runtime_present(event.data, event.pointer_size()),
+                Via::Kernel => super::parse_kernel_present(event.data, event.pointer_size()),
+            }?;
+            Some(Present {
+                pid: event.pid(),
+                via: provider.via,
+                chain,
+                at_ms: (event.time() - UNIX_EPOCH) as f64 / 10_000.0,
+            })
+        }
+
+        fn keep(waiting: &mut Vec<Present>, present: Present) {
+            if waiting.len() < MAX_WAITING {
+                waiting.push(present);
+            }
         }
     }
+
+    pub type Source = Session<Frames>;
 }
 
 #[cfg(not(windows))]
@@ -1034,13 +775,6 @@ mod tests {
     #[cfg(windows)]
     #[test]
     fn sources_do_not_end_each_other_and_an_ended_one_starts_again() {
-        let me = std::process::id();
-        assert_eq!(
-            imp::owner(&format!("GlassTask frames (tm mcp {me} 3)")),
-            Some(("tm mcp", me))
-        );
-        assert_eq!(imp::owner("GlassTask network (tm-mcp)"), None);
-        assert!(!imp::is_running("no-such-program", me), "the ID was reused");
         let Some(mut first) = FrameReader::new() else {
             eprintln!("skipped: no administrator rights");
             return;
@@ -1049,23 +783,11 @@ mod tests {
         std::thread::sleep(std::time::Duration::from_millis(500));
         assert!(first.read(&[]).is_some(), "still measuring");
         first.source.stop_from_outside();
-        for _ in 0..50 {
-            if !first.source.is_alive() {
-                break;
-            }
-            std::thread::sleep(std::time::Duration::from_millis(100));
-        }
         assert!(!first.source.is_alive());
         assert!(first.read(&[]).is_some(), "started again at once");
         assert!(first.source.is_alive());
         // Ended again right away: not available, rather than no programs.
         first.source.stop_from_outside();
-        for _ in 0..50 {
-            if !first.source.is_alive() {
-                break;
-            }
-            std::thread::sleep(std::time::Duration::from_millis(100));
-        }
         assert_eq!(first.read(&[]), None);
     }
 
