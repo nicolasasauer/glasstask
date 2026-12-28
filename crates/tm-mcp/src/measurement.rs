@@ -970,6 +970,7 @@ mod tests {
             networks: None,
             gpus: None,
             sensors: None,
+            frames: None,
             process_disk_all_io: false,
         }
     }

@@ -182,8 +182,10 @@ pub fn definitions() -> Vec<Value> {
             "system_overview",
             "System overview",
             "What the computer is doing right now: CPU (total and per core), memory and swap, \
-             paging, each drive's activity, network traffic, GPU usage and video memory, the \
-             number of processes and the five busiest (this app's own marked self). \
+             paging, each drive's activity, network traffic per adapter, GPU usage and video memory, \
+             the number of processes and the five busiest (this app's own marked self). \
+             A virtual adapter's traffic (WSL, a VPN) also passes a physical one or stays on \
+             the computer: don't add it to the total. \
              cpu.unattributed_percent is the CPU no process explains.",
             none.clone(),
         ),
@@ -546,7 +548,7 @@ fn system_overview(ctx: &mut Context) -> Result<Value, String> {
             nets.iter()
                 .filter(|n| n.received_bytes_per_sec + n.sent_bytes_per_sec > 0)
                 .map(|n| {
-                    json!({"adapter": n.name,
+                    json!({"adapter": n.name, "virtual": n.is_virtual,
                        "received_kib_per_s": kib(n.received_bytes_per_sec),
                        "sent_kib_per_s": kib(n.sent_bytes_per_sec)})
                 })
@@ -1538,7 +1540,7 @@ mod tests {
                 .collect();
             store.record(&records).unwrap();
         }
-        let mut ctx = Context::new(None);
+        let mut ctx = context();
         let settings = McpSettings {
             history_dir: Some(dir.path().to_path_buf()),
             ..Default::default()
