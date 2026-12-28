@@ -1205,6 +1205,16 @@ mod tests {
         Vec::new()
     }
 
+    /// Until the first sample is in, however slow this machine is.
+    fn wait_for_a_sample(m: &Measurements) {
+        while lock(&m.running.as_ref().unwrap().recording)
+            .samples
+            .is_empty()
+        {
+            std::thread::sleep(Duration::from_millis(20));
+        }
+    }
+
     #[test]
     fn measures_this_process_from_start_to_export() {
         let dir = tempfile::tempdir().unwrap();
@@ -1216,7 +1226,7 @@ mod tests {
         m.start(&me(), &sampler).unwrap();
         let e = m.start(&me(), &sampler).unwrap_err();
         assert!(e.contains("still running"), "{e}");
-        std::thread::sleep(Duration::from_millis(1800));
+        wait_for_a_sample(&m);
         let r = m.result(&json!({"points": 10}), no_notes).unwrap();
         assert_eq!(r["state"], "running");
         assert!(!r["points"].as_array().unwrap().is_empty());
@@ -1256,13 +1266,7 @@ mod tests {
             let sampler = Arc::new(Mutex::new(Sampler::default()));
             let mut m = Measurements::new(Arc::new(|| true), Some(dir.path().to_path_buf()));
             m.start(&me(), &sampler).unwrap();
-            // Until the first sample is in, however slow this machine is.
-            while lock(&m.running.as_ref().unwrap().recording)
-                .samples
-                .is_empty()
-            {
-                std::thread::sleep(Duration::from_millis(20));
-            }
+            wait_for_a_sample(&m);
             m.close(save, no_notes);
             assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), files);
         }
