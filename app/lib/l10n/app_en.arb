@@ -2428,7 +2428,7 @@
   "@mcpToolMeasurementStart": {
     "description": "MCP command"
   },
-  "mcpToolMeasurementStartHint": "Records one program's CPU, memory, GPU, disk and network use every second or so, in the background",
+  "mcpToolMeasurementStartHint": "Records one program's CPU, memory, GPU, disk and network use and its frame rate every second or so, in the background",
   "@mcpToolMeasurementStartHint": {
     "description": "MCP command"
   },

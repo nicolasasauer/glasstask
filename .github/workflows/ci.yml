@@ -156,7 +156,19 @@ jobs:
         run: |
           $release = "build/windows/x64/runner/Release"
           # Windows lists event sessions with their owner's process ID.
-          function Sessions($id) { @(logman query -ets | Select-String "GlassTask (network|disk|frames) \(.* $id \d+\)") }
+          # The list can fail as a whole, for example while a session is just
+          # ending: such a list says nothing, so ask again.
+          function Sessions($id) {
+            for ($n = 0; $n -lt 10; $n++) {
+              $list = logman query -ets
+              if ($LASTEXITCODE -eq 0) {
+                return @($list | Select-String "GlassTask (network|disk|frames) \(.* $id \d+\)")
+              }
+              Write-Host "logman failed with exit code ${LASTEXITCODE}: $list"
+              Start-Sleep 1
+            }
+            throw "the event sessions can't be listed"
+          }
           function Expect($id, $count) {
             for ($i = 0; $i -lt 30; $i++) {
               if ((Sessions $id).Count -eq $count) { return }

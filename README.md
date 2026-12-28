@@ -134,7 +134,8 @@ ships next to the app in the Windows zip, the Linux archive and the macOS app; t
 as the command `tm-mcp`. It needs no administrator rights. With the access level *Read* it **writes nothing** – system overview, processes and their details, connections, frame rates, the history with its events, file
 users, startup programs, services and the storage analyses (how full each drive is, the folder tree of the last
 analysis level by level, and what grew between analyses) – and can measure one program. A measurement records one
-program's CPU, memory, GPU, disk and network use every second (or the interval you ask for) until it is stopped,
+program's CPU, memory, GPU, graphics memory, disk and network use, its busiest thread and its frame rate, plus the
+graphics card's temperature, clock and power, every second (or the interval you ask for) until it is stopped,
 and sums it up (average, maximum, 95th percentile). It is kept in memory; saving it as a file needs *Read and write*.
 
 It is **off until you allow it**: in the app, *Settings → AI assistants (MCP)* sets what assistants may do – *Off*,

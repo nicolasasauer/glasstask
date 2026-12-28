@@ -2517,7 +2517,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get mcpToolMeasurementStartHint =>
-      'Records one program\'s CPU, memory, GPU, disk and network use every second or so, in the background';
+      'Records one program\'s CPU, memory, GPU, disk and network use and its frame rate every second or so, in the background';
 
   @override
   String get mcpToolMeasurementStop => 'Measurement: stop';

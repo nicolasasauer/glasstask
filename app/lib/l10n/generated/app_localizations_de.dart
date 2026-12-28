@@ -2531,7 +2531,7 @@ class AppLocalizationsDe extends AppLocalizations {
 
   @override
   String get mcpToolMeasurementStartHint =>
-      'Zeichnet CPU, Arbeitsspeicher, GPU, Datenträger und Netzwerk eines Programms auf, etwa jede Sekunde, im Hintergrund';
+      'Zeichnet CPU, Arbeitsspeicher, GPU, Datenträger, Netzwerk und Bildrate eines Programms auf, etwa jede Sekunde, im Hintergrund';
 
   @override
   String get mcpToolMeasurementStop => 'Messung: Stopp';
