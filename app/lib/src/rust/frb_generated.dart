@@ -3294,8 +3294,8 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   HistoryProcess dco_decode_history_process(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     final arr = raw as List<dynamic>;
-    if (arr.length != 9)
-      throw Exception('unexpected arr length: expect 9 but see ${arr.length}');
+    if (arr.length != 11)
+      throw Exception('unexpected arr length: expect 11 but see ${arr.length}');
     return HistoryProcess(
       pid: dco_decode_u_32(arr[0]),
       name: dco_decode_String(arr[1]),
@@ -3306,6 +3306,8 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       swap: dco_decode_opt_box_autoadd_i_64(arr[6]),
       netReceived: dco_decode_opt_box_autoadd_i_64(arr[7]),
       netSent: dco_decode_opt_box_autoadd_i_64(arr[8]),
+      gpuDedicated: dco_decode_opt_box_autoadd_i_64(arr[9]),
+      gpuShared: dco_decode_opt_box_autoadd_i_64(arr[10]),
     );
   }
 
@@ -3885,8 +3887,8 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   ProcessSample dco_decode_process_sample(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     final arr = raw as List<dynamic>;
-    if (arr.length != 13)
-      throw Exception('unexpected arr length: expect 13 but see ${arr.length}');
+    if (arr.length != 15)
+      throw Exception('unexpected arr length: expect 15 but see ${arr.length}');
     return ProcessSample(
       pid: dco_decode_u_32(arr[0]),
       parentPid: dco_decode_opt_box_autoadd_u_32(arr[1]),
@@ -3901,6 +3903,8 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       swapBytes: dco_decode_opt_box_autoadd_i_64(arr[10]),
       netReceivedBytesPerSec: dco_decode_opt_box_autoadd_i_64(arr[11]),
       netSentBytesPerSec: dco_decode_opt_box_autoadd_i_64(arr[12]),
+      gpuDedicatedBytes: dco_decode_opt_box_autoadd_i_64(arr[13]),
+      gpuSharedBytes: dco_decode_opt_box_autoadd_i_64(arr[14]),
     );
   }
 
@@ -5115,6 +5119,8 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     var var_swap = sse_decode_opt_box_autoadd_i_64(deserializer);
     var var_netReceived = sse_decode_opt_box_autoadd_i_64(deserializer);
     var var_netSent = sse_decode_opt_box_autoadd_i_64(deserializer);
+    var var_gpuDedicated = sse_decode_opt_box_autoadd_i_64(deserializer);
+    var var_gpuShared = sse_decode_opt_box_autoadd_i_64(deserializer);
     return HistoryProcess(
       pid: var_pid,
       name: var_name,
@@ -5125,6 +5131,8 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       swap: var_swap,
       netReceived: var_netReceived,
       netSent: var_netSent,
+      gpuDedicated: var_gpuDedicated,
+      gpuShared: var_gpuShared,
     );
   }
 
@@ -6187,6 +6195,8 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       deserializer,
     );
     var var_netSentBytesPerSec = sse_decode_opt_box_autoadd_i_64(deserializer);
+    var var_gpuDedicatedBytes = sse_decode_opt_box_autoadd_i_64(deserializer);
+    var var_gpuSharedBytes = sse_decode_opt_box_autoadd_i_64(deserializer);
     return ProcessSample(
       pid: var_pid,
       parentPid: var_parentPid,
@@ -6201,6 +6211,8 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       swapBytes: var_swapBytes,
       netReceivedBytesPerSec: var_netReceivedBytesPerSec,
       netSentBytesPerSec: var_netSentBytesPerSec,
+      gpuDedicatedBytes: var_gpuDedicatedBytes,
+      gpuSharedBytes: var_gpuSharedBytes,
     );
   }
 
@@ -7422,6 +7434,8 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     sse_encode_opt_box_autoadd_i_64(self.swap, serializer);
     sse_encode_opt_box_autoadd_i_64(self.netReceived, serializer);
     sse_encode_opt_box_autoadd_i_64(self.netSent, serializer);
+    sse_encode_opt_box_autoadd_i_64(self.gpuDedicated, serializer);
+    sse_encode_opt_box_autoadd_i_64(self.gpuShared, serializer);
   }
 
   @protected
@@ -8408,6 +8422,8 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     sse_encode_opt_box_autoadd_i_64(self.swapBytes, serializer);
     sse_encode_opt_box_autoadd_i_64(self.netReceivedBytesPerSec, serializer);
     sse_encode_opt_box_autoadd_i_64(self.netSentBytesPerSec, serializer);
+    sse_encode_opt_box_autoadd_i_64(self.gpuDedicatedBytes, serializer);
+    sse_encode_opt_box_autoadd_i_64(self.gpuSharedBytes, serializer);
   }
 
   @protected

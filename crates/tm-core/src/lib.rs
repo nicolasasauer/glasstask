@@ -48,7 +48,7 @@ pub use drives::{DriveReader, DriveSnapshot};
 pub use file_locks::{
     file_users, FileLockError, FileLockReport, FileUse, FileUser, MAX_FILES as FILE_LOCK_MAX_FILES,
 };
-pub use gpu::{GpuEngine, GpuEngineKind, GpuReader, GpuReading, GpuSnapshot};
+pub use gpu::{GpuEngine, GpuEngineKind, GpuMemory, GpuReader, GpuReading, GpuSnapshot};
 pub use history::History;
 pub use history_store::{HistoryRecorder, HistoryStore, Record, Retention};
 pub use network::{network_total, NetworkReader, NetworkSnapshot};

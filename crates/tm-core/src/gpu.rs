@@ -3,10 +3,11 @@
 //! limited by the GPU?" and "is the video decoded in hardware?".
 //!
 //! - Windows: performance counters (`GPU Engine`, `GPU Adapter Memory`), the
-//!   same source as the Windows Task Manager; adapter names and memory sizes
-//!   from the graphics kernel (D3DKMT).
+//!   same source as the Windows Task Manager; graphics memory per process
+//!   from `GPU Process Memory`; adapter names and memory sizes from the
+//!   graphics kernel (D3DKMT).
 //! - Linux: the DRM client statistics in `/proc/<pid>/fdinfo` (amdgpu, i915,
-//!   xe), which also give GPU usage per process, and VRAM from sysfs
+//!   xe), which also give GPU usage and memory per process, and VRAM from sysfs
 //!   (amdgpu). Drivers without these statistics (e.g. NVIDIA's) are listed
 //!   without engine data.
 
@@ -105,6 +106,22 @@ pub struct GpuReading {
     /// GPU usage per process (0–100), where it is not already available
     /// from the process list (Linux).
     pub per_process: HashMap<u32, f32>,
+    /// Graphics memory per process, over all adapters.
+    pub memory_per_process: HashMap<u32, GpuMemory>,
+    /// Whether a process missing from [`Self::memory_per_process`] uses no
+    /// graphics memory (Windows reports every process) rather than being
+    /// unknown (Linux: other users' processes, drivers that don't say).
+    pub memory_covers_all: bool,
+}
+
+/// Graphics memory one process uses, in bytes.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct GpuMemory {
+    /// On the graphics card ("VRAM").
+    pub dedicated: u64,
+    /// Main memory the GPU uses: when the card's own runs out, for data on
+    /// its way to the card, and on integrated graphics.
+    pub shared: u64,
 }
 
 /// Reads [`GpuReading`]s; usage is averaged since the previous reading (or
@@ -184,6 +201,47 @@ fn parse_adapter_instance(name: &str) -> Option<String> {
     Some(rest[..end].to_ascii_lowercase())
 }
 
+/// Graphics memory per process from the Windows `GPU Process Memory`
+/// counters (instances such as `pid_1234_luid_0x00000000_0x0000C3B7_phys_0`),
+/// added up over the adapters in `used`, which maps an adapter's LUID to the
+/// dedicated memory in use on it. Other adapters (software renderers) are
+/// left out: their "graphics memory" is ordinary memory.
+///
+/// Windows is known to let the dedicated figure of a process grow each time
+/// the program frees and takes its memory again (Microsoft KB 4490156), while
+/// the adapter's own figure stays right. No process can use more than is in
+/// use on the card, so that is the upper limit here.
+#[cfg_attr(not(windows), allow(dead_code))]
+fn process_memory(
+    dedicated: &[(String, f64)],
+    shared: &[(String, f64)],
+    used: &HashMap<String, Option<u64>>,
+) -> HashMap<u32, GpuMemory> {
+    // Per process and adapter first (an adapter can have several parts).
+    let mut by_adapter: HashMap<(u32, String), GpuMemory> = HashMap::new();
+    let mut add = |values: &[(String, f64)], field: fn(&mut GpuMemory) -> &mut u64| {
+        for (instance, v) in values {
+            let (Some(pid), Some(luid)) = (engine_pid(instance), parse_adapter_instance(instance))
+            else {
+                continue;
+            };
+            if used.contains_key(&luid) {
+                *field(by_adapter.entry((pid, luid)).or_default()) += v.max(0.0) as u64;
+            }
+        }
+    };
+    add(dedicated, |m| &mut m.dedicated);
+    add(shared, |m| &mut m.shared);
+    let mut out: HashMap<u32, GpuMemory> = HashMap::new();
+    for ((pid, luid), m) in by_adapter {
+        let limit = used.get(&luid).copied().flatten().unwrap_or(u64::MAX);
+        let total = out.entry(pid).or_default();
+        total.dedicated += m.dedicated.min(limit);
+        total.shared += m.shared;
+    }
+    out
+}
+
 /// Per-engine counters of one DRM client, from its fdinfo.
 #[derive(Debug, Clone, Default, PartialEq)]
 #[cfg_attr(not(target_os = "linux"), allow(dead_code))]
@@ -196,6 +254,38 @@ struct DrmClient {
     capacity: HashMap<String, u32>,
     /// (busy cycles, total cycles) per engine class (xe driver).
     cycles: HashMap<String, (u64, u64)>,
+    /// Memory the client's buffers occupy; `None` if the driver doesn't say.
+    memory: Option<GpuMemory>,
+}
+
+/// Bytes of a DRM memory value such as `1234 KiB` (bytes without a unit).
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+fn drm_bytes(value: &str) -> Option<u64> {
+    let mut parts = value.split_whitespace();
+    let n: u64 = parts.next()?.parse().ok()?;
+    n.checked_mul(match parts.next() {
+        None => 1,
+        Some("KiB") => 1 << 10,
+        Some("MiB") => 1 << 20,
+        Some(_) => return None,
+    })
+}
+
+/// Adds up a DRM client's memory regions: `vram…` and `local…` are on the
+/// card, `gtt` and `system…` are main memory the GPU can reach. Others
+/// (amdgpu's `cpu`: moved out of the GPU's reach) don't count.
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+fn drm_memory(regions: &HashMap<String, u64>) -> Option<GpuMemory> {
+    let mut sum: Option<GpuMemory> = None;
+    for (region, bytes) in regions {
+        let name = region.strip_prefix("stolen-").unwrap_or(region);
+        if name.starts_with("vram") || name.starts_with("local") {
+            sum.get_or_insert_default().dedicated += bytes;
+        } else if name.starts_with("gtt") || name.starts_with("system") {
+            sum.get_or_insert_default().shared += bytes;
+        }
+    }
+    sum
 }
 
 #[cfg_attr(not(target_os = "linux"), allow(dead_code))]
@@ -203,6 +293,10 @@ fn parse_fdinfo(text: &str) -> Option<DrmClient> {
     let mut c = DrmClient::default();
     let mut id = None;
     let mut total_cycles: HashMap<String, u64> = HashMap::new();
+    let mut resident: HashMap<String, u64> = HashMap::new();
+    // Older amdgpu drivers call the same figure `drm-memory-…`; newer ones
+    // write both.
+    let mut resident_old: HashMap<String, u64> = HashMap::new();
     for line in text.lines() {
         let Some((key, value)) = line.split_once(':') else {
             continue;
@@ -225,6 +319,14 @@ fn parse_fdinfo(text: &str) -> Option<DrmClient> {
             if let Some(n) = number() {
                 total_cycles.insert(engine.to_owned(), n);
             }
+        } else if let Some(region) = key.strip_prefix("drm-resident-") {
+            if let Some(n) = drm_bytes(value) {
+                resident.insert(region.to_owned(), n);
+            }
+        } else if let Some(region) = key.strip_prefix("drm-memory-") {
+            if let Some(n) = drm_bytes(value) {
+                resident_old.insert(region.to_owned(), n);
+            }
         } else if let Some(engine) = key.strip_prefix("drm-cycles-") {
             if let Some(n) = number() {
                 c.cycles.insert(engine.to_owned(), (n, 0));
@@ -236,6 +338,7 @@ fn parse_fdinfo(text: &str) -> Option<DrmClient> {
             e.1 = total;
         }
     }
+    c.memory = drm_memory(&resident).or_else(|| drm_memory(&resident_old));
     c.id = id?;
     (!c.pdev.is_empty()).then_some(c)
 }
@@ -337,7 +440,7 @@ pub(crate) use imp::sensors as gpu_sensors;
 #[cfg(target_os = "linux")]
 mod imp {
     use super::{by_kind, client_usage, parse_fdinfo, DrmClient, GpuEngineKind, GpuReading};
-    use super::{GpuEngineKind as K, GpuSnapshot};
+    use super::{GpuEngineKind as K, GpuMemory, GpuSnapshot};
     use std::collections::{BTreeSet, HashMap};
     use std::path::{Path, PathBuf};
     use std::time::Instant;
@@ -411,6 +514,15 @@ mod imp {
                 *p = p.max((share * 100.0).clamp(0.0, 100.0) as f32);
             }
 
+            let mut memory_per_process: HashMap<u32, GpuMemory> = HashMap::new();
+            for (pid, client) in current.values() {
+                if let Some(m) = client.memory {
+                    let sum = memory_per_process.entry(*pid).or_default();
+                    sum.dedicated += m.dedicated;
+                    sum.shared += m.shared;
+                }
+            }
+
             let gpus = self
                 .devices
                 .iter_mut()
@@ -443,7 +555,12 @@ mod imp {
                     }
                 })
                 .collect();
-            GpuReading { gpus, per_process }
+            GpuReading {
+                gpus,
+                per_process,
+                memory_per_process,
+                memory_covers_all: false,
+            }
         }
     }
 
@@ -557,7 +674,8 @@ mod imp {
 #[cfg(windows)]
 mod imp {
     use super::{
-        by_kind, engine_pid, parse_adapter_instance, parse_engine_instance, GpuEngineKind,
+        by_kind, engine_pid, parse_adapter_instance, parse_engine_instance, process_memory,
+        GpuEngineKind,
     };
     use super::{GpuReading, GpuSnapshot};
     use crate::pdh::{Counter, Query};
@@ -574,20 +692,28 @@ mod imp {
     pub struct Reader {
         adapters: Vec<Adapter>,
         query: Option<(Query, Counter, Counter, Counter)>,
+        /// Dedicated and shared memory per process, in the same query.
+        process_memory: Option<(Counter, Counter)>,
     }
 
     impl Reader {
         pub fn new() -> Self {
+            let mut process_memory = None;
             let query = Query::open().and_then(|q| {
                 let engines = q.add("\\GPU Engine(*)\\Utilization Percentage")?;
                 let dedicated = q.add("\\GPU Adapter Memory(*)\\Dedicated Usage")?;
                 let shared = q.add("\\GPU Adapter Memory(*)\\Shared Usage")?;
+                // Windows 10 has them since version 1709.
+                process_memory = q
+                    .add("\\GPU Process Memory(*)\\Dedicated Usage")
+                    .zip(q.add("\\GPU Process Memory(*)\\Shared Usage"));
                 q.collect(); // baseline
                 Some((q, engines, dedicated, shared))
             });
             Self {
                 adapters: adapters(),
                 query,
+                process_memory,
             }
         }
 
@@ -635,6 +761,20 @@ mod imp {
             let dedicated = memory(*dedicated);
             let shared = memory(*shared);
 
+            let used: HashMap<String, Option<u64>> = self
+                .adapters
+                .iter()
+                .map(|a| (a.luid.clone(), dedicated.get(&a.luid).copied()))
+                .collect();
+            let (per_dedicated, per_shared) = self
+                .process_memory
+                .map(|(d, s)| (q.array(d), q.array(s)))
+                .unwrap_or_default();
+            let memory_per_process = process_memory(&per_dedicated, &per_shared, &used);
+            // Without a single process on a hardware adapter, the counters
+            // say nothing: unknown, not 0.
+            let memory_covers_all = !memory_per_process.is_empty();
+
             // Counters of adapters the kernel doesn't list as hardware
             // (software renderers, remote display adapters) are left out:
             // they have no name or memory to show. Their processes still
@@ -661,7 +801,12 @@ mod imp {
                     }
                 })
                 .collect();
-            GpuReading { gpus, per_process }
+            GpuReading {
+                gpus,
+                per_process,
+                memory_per_process,
+                memory_covers_all,
+            }
         }
     }
 
@@ -923,6 +1068,72 @@ mod tests {
             Some(1234)
         );
         assert_eq!(engine_pid("_Total"), None);
+    }
+
+    #[test]
+    fn adds_up_graphics_memory_per_process() {
+        const CARD: &str = "luid_0x00000000_0x0000C3B7_phys_0";
+        const MB: f64 = 1024.0 * 1024.0;
+        let of = |pid: u32, adapter: &str, mb: f64| (format!("pid_{pid}_{adapter}"), mb * MB);
+        let other = "luid_0x00000000_0x0000D000_phys_0";
+        let software = "luid_0x00000000_0x0000E000_phys_0";
+        let used = HashMap::from([
+            ("0x00000000_0x0000c3b7".to_owned(), Some(4096 << 20)),
+            ("0x00000000_0x0000d000".to_owned(), None),
+        ]);
+        let memory = process_memory(
+            &[
+                of(1, CARD, 3000.0),
+                of(1, other, 100.0),
+                // More than is in use on the card: Windows counts too much.
+                of(2, CARD, 9000.0),
+                of(3, software, 50.0),
+                ("_Total".to_owned(), 1.0),
+            ],
+            &[of(1, CARD, 200.0), of(4, CARD, 10.0)],
+            &used,
+        );
+        let mb = |dedicated: u64, shared: u64| GpuMemory {
+            dedicated: dedicated << 20,
+            shared: shared << 20,
+        };
+        assert_eq!(
+            memory,
+            HashMap::from([(1, mb(3100, 200)), (2, mb(4096, 0)), (4, mb(0, 10))])
+        );
+    }
+
+    #[test]
+    fn reads_graphics_memory_from_fdinfo() {
+        let memory = |lines: &str| {
+            parse_fdinfo(&format!(
+                "drm-client-id: 3\ndrm-pdev: 0000:03:00.0\n{lines}"
+            ))
+            .expect("a DRM client")
+            .memory
+        };
+        let kib = |dedicated: u64, shared: u64| {
+            Some(GpuMemory {
+                dedicated: dedicated << 10,
+                shared: shared << 10,
+            })
+        };
+        // amdgpu writes the same figure under its old and new name.
+        assert_eq!(
+            memory(
+                "drm-memory-vram:\t2048 KiB\ndrm-memory-gtt: \t512 KiB\n\
+                 drm-memory-cpu: \t64 KiB\ndrm-total-vram:\t4096 KiB\n\
+                 drm-resident-vram:\t2048 KiB\ndrm-resident-gtt:\t512 KiB\n"
+            ),
+            kib(2048, 512)
+        );
+        assert_eq!(memory("drm-memory-vram:\t1 MiB\n"), kib(1024, 0));
+        // Intel: bytes without a unit, regions numbered.
+        assert_eq!(
+            memory("drm-resident-system0:\t1024\ndrm-resident-local0:\t2 KiB\n"),
+            kib(2, 1)
+        );
+        assert_eq!(memory("drm-engine-render:\t5 ns\n"), None, "unknown");
     }
 
     #[test]
