@@ -28,10 +28,11 @@ use std::path::Path;
 /// What averages, the 1 % low and the longest frame look back on.
 pub const WINDOW_MS: u64 = 60_000;
 
-/// Events arrive in batches about once a second. A reading covers the time
-/// up to this long ago, so all of its events are there: it lags a little
-/// instead of swinging between too few and too many frames.
-const LAG_MS: u64 = 1500;
+/// Windows hands events over in batches, up to three seconds after they
+/// happened (seen with a game: half of them after 1.8 s, the last after
+/// 3.0 s). A reading covers the time up to this long ago, so its events are
+/// there: it lags instead of swinging between too few and too many frames.
+const LAG_MS: u64 = 3500;
 
 /// A longer gap is a pause (minimised, waiting for input), not a frame.
 const PAUSE_MS: f64 = 5000.0;
@@ -108,8 +109,8 @@ impl Chain {
     fn add(&mut self, at_ms: f64) {
         if let Some(last) = self.last_ms {
             let took = at_ms - last;
-            // Threads' events can arrive slightly out of order.
             if took <= 0.0 {
+                self.add_late(at_ms);
                 return;
             }
             if took <= PAUSE_MS {
@@ -120,6 +121,21 @@ impl Chain {
             }
         }
         self.last_ms = Some(at_ms);
+    }
+
+    /// A present that arrived after later ones: the frame counted across it
+    /// was two, not a long one.
+    fn add_late(&mut self, at_ms: f64) {
+        let i = self.frames.partition_point(|f| f.0 <= at_ms);
+        let Some(&(end, took)) = self.frames.get(i) else {
+            return;
+        };
+        let start = end - f64::from(took);
+        // Not the same moment again, within the precision of a frame time.
+        if at_ms - start > 0.01 {
+            self.frames[i].1 = (end - at_ms) as f32;
+            self.frames.insert(i, (at_ms, (at_ms - start) as f32));
+        }
     }
 
     fn since(&self, from_ms: f64) -> impl Iterator<Item = f32> + '_ {
@@ -264,7 +280,12 @@ fn is_compositor(name: &str) -> bool {
 pub struct FrameReader {
     source: imp::Source,
     stats: FrameStats,
+    /// When a source that ended was last started again.
+    restarted: Option<std::time::Instant>,
 }
+
+/// How long to wait before starting an ended source once more.
+const RESTART_AFTER: std::time::Duration = std::time::Duration::from_secs(30);
 
 impl FrameReader {
     /// Starts listening, or `None` where this platform or these rights give
@@ -273,18 +294,30 @@ impl FrameReader {
         Some(Self {
             source: imp::Source::start()?,
             stats: FrameStats::default(),
+            restarted: None,
         })
     }
 
-    /// The programs among `processes` that draw steadily.
-    pub fn read(&mut self, processes: &[crate::ProcessSnapshot]) -> FramesSnapshot {
+    /// The programs among `processes` that draw steadily, or `None` while
+    /// nothing is measured because someone ended the source.
+    pub fn read(&mut self, processes: &[crate::ProcessSnapshot]) -> Option<FramesSnapshot> {
+        if !self.source.is_alive() {
+            if self.restarted.is_some_and(|t| t.elapsed() < RESTART_AFTER) {
+                return None;
+            }
+            self.restarted = Some(std::time::Instant::now());
+            self.source = imp::Source::start()?;
+            self.stats = FrameStats::default();
+        }
         let names = processes
             .iter()
             .filter(|p| !is_compositor(&p.name))
             .map(|p| (p.pid, p.name.as_str()))
             .collect();
-        self.stats
-            .read(self.source.take(), crate::collector::now_ms(), &names)
+        Some(
+            self.stats
+                .read(self.source.take(), crate::collector::now_ms(), &names),
+        )
     }
 }
 
@@ -391,18 +424,25 @@ fn pointer(data: &[u8], at: usize, size: usize) -> Option<u64> {
 
 #[cfg(windows)]
 mod imp {
+    use std::sync::atomic::{AtomicU32, Ordering};
     use std::sync::{Arc, Mutex};
 
     use windows_sys::core::GUID;
-    use windows_sys::Win32::Foundation::{ERROR_ALREADY_EXISTS, ERROR_SUCCESS};
+    use windows_sys::Win32::Foundation::{
+        CloseHandle, GetLastError, ERROR_ALREADY_EXISTS, ERROR_INVALID_PARAMETER, ERROR_MORE_DATA,
+        ERROR_SUCCESS,
+    };
     use windows_sys::Win32::System::Diagnostics::Etw::{
-        CloseTrace, ControlTraceW, EnableTraceEx2, OpenTraceW, ProcessTrace, StartTraceW,
-        CONTROLTRACE_HANDLE, ENABLE_TRACE_PARAMETERS, ENABLE_TRACE_PARAMETERS_VERSION_2,
-        EVENT_CONTROL_CODE_ENABLE_PROVIDER, EVENT_FILTER_DESCRIPTOR, EVENT_FILTER_TYPE_EVENT_ID,
-        EVENT_HEADER_FLAG_32_BIT_HEADER, EVENT_RECORD, EVENT_TRACE_CONTROL_STOP,
-        EVENT_TRACE_LOGFILEW, EVENT_TRACE_PROPERTIES, EVENT_TRACE_REAL_TIME_MODE,
-        PROCESSTRACE_HANDLE, PROCESS_TRACE_MODE_EVENT_RECORD, PROCESS_TRACE_MODE_REAL_TIME,
-        WNODE_FLAG_TRACED_GUID,
+        CloseTrace, ControlTraceW, EnableTraceEx2, OpenTraceW, ProcessTrace, QueryAllTracesW,
+        StartTraceW, CONTROLTRACE_HANDLE, ENABLE_TRACE_PARAMETERS,
+        ENABLE_TRACE_PARAMETERS_VERSION_2, EVENT_CONTROL_CODE_ENABLE_PROVIDER,
+        EVENT_FILTER_DESCRIPTOR, EVENT_FILTER_TYPE_EVENT_ID, EVENT_HEADER_FLAG_32_BIT_HEADER,
+        EVENT_RECORD, EVENT_TRACE_CONTROL_STOP, EVENT_TRACE_LOGFILEW, EVENT_TRACE_PROPERTIES,
+        EVENT_TRACE_REAL_TIME_MODE, PROCESSTRACE_HANDLE, PROCESS_TRACE_MODE_EVENT_RECORD,
+        PROCESS_TRACE_MODE_REAL_TIME, WNODE_FLAG_TRACED_GUID,
+    };
+    use windows_sys::Win32::System::Threading::{
+        OpenProcess, QueryFullProcessImageNameW, PROCESS_QUERY_LIMITED_INFORMATION,
     };
 
     use super::{Present, Via};
@@ -456,17 +496,83 @@ mod imp {
     // SAFETY: the handles are plain numbers, usable from any thread.
     unsafe impl Send for Source {}
 
-    /// The session's name, one per program (app, service, MCP server), so a
-    /// session left behind by a crash is taken over by the next start.
+    /// What every session's name begins with.
+    const SESSION: &str = "GlassTask frames (";
+
+    fn program_of(path: &std::path::Path) -> Option<String> {
+        Some(path.file_stem()?.to_string_lossy().into_owned())
+    }
+
+    /// A session name of its own for every source: Windows allows one
+    /// session per name, and the app, the service and several MCP servers
+    /// can measure at once.
     fn session_name() -> Vec<u16> {
+        static COUNT: AtomicU32 = AtomicU32::new(1);
         let program = std::env::current_exe()
             .ok()
-            .and_then(|p| p.file_stem().map(|s| s.to_string_lossy().into_owned()))
+            .and_then(|p| program_of(&p))
             .unwrap_or_else(|| "glasstask".into());
-        format!("GlassTask frames ({program})")
-            .encode_utf16()
-            .chain(Some(0))
-            .collect()
+        let n = COUNT.fetch_add(1, Ordering::Relaxed);
+        wide(&format!("{SESSION}{program} {} {n})", std::process::id()))
+    }
+
+    fn wide(s: &str) -> Vec<u16> {
+        s.encode_utf16().chain(Some(0)).collect()
+    }
+
+    /// The program and process a session belongs to, from its name.
+    pub(super) fn owner(session: &str) -> Option<(&str, u32)> {
+        let inner = session.strip_prefix(SESSION)?.strip_suffix(')')?;
+        let (rest, n) = inner.rsplit_once(' ')?;
+        n.parse::<u32>().ok()?;
+        let (program, pid) = rest.rsplit_once(' ')?;
+        Some((program, pid.parse().ok()?))
+    }
+
+    /// Whether process `pid` still runs `program`. One that may not be
+    /// looked at counts as running.
+    pub(super) fn is_running(program: &str, pid: u32) -> bool {
+        let mut path = [0u16; 1024];
+        let mut len = path.len() as u32;
+        // SAFETY: the buffer is as long as said; the handle is closed.
+        unsafe {
+            let process = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, pid);
+            if process.is_null() {
+                return GetLastError() != ERROR_INVALID_PARAMETER;
+            }
+            let found = QueryFullProcessImageNameW(process, 0, path.as_mut_ptr(), &mut len) != 0;
+            CloseHandle(process);
+            if !found {
+                return true;
+            }
+        }
+        let path = String::from_utf16_lossy(&path[..len as usize]);
+        program_of(std::path::Path::new(&path)).is_none_or(|p| p.eq_ignore_ascii_case(program))
+    }
+
+    /// Ends the sessions of runs that crashed: Windows keeps a session
+    /// until someone stops it, and allows only a limited number.
+    fn stop_leftovers() {
+        const MOST: usize = 64;
+        let mut found: Vec<Box<Properties>> = (0..MOST).map(|_| properties()).collect();
+        let mut pointers: Vec<*mut EVENT_TRACE_PROPERTIES> = found
+            .iter_mut()
+            .map(|p| (&mut **p as *mut Properties).cast())
+            .collect();
+        let mut count = 0;
+        // SAFETY: each pointer is to properties with room for the name.
+        let status = unsafe { QueryAllTracesW(pointers.as_mut_ptr(), MOST as u32, &mut count) };
+        // With more sessions than asked for, the first ones are filled in.
+        if status != ERROR_SUCCESS && status != ERROR_MORE_DATA {
+            return;
+        }
+        for p in found.iter().take(count as usize) {
+            let len = p.name.iter().position(|&c| c == 0).unwrap_or(0);
+            let name = String::from_utf16_lossy(&p.name[..len]);
+            if owner(&name).is_some_and(|(program, pid)| !is_running(program, pid)) {
+                stop(&wide(&name));
+            }
+        }
     }
 
     /// Properties with room for the session name behind them.
@@ -538,6 +644,7 @@ mod imp {
 
     impl Source {
         pub fn start() -> Option<Self> {
+            stop_leftovers();
             let name = session_name();
             let mut session = CONTROLTRACE_HANDLE { Value: 0 };
             let mut started = || {
@@ -547,7 +654,7 @@ mod imp {
             };
             let mut status = started();
             if status == ERROR_ALREADY_EXISTS {
-                // Left behind by a crashed run of this program.
+                // Left behind by a crashed run that had the same process ID.
                 stop(&name);
                 status = started();
             }
@@ -578,6 +685,38 @@ mod imp {
                 name,
                 thread: Some(thread),
             })
+        }
+
+        /// Whether events still come: anyone with the rights can stop the
+        /// session.
+        pub fn is_alive(&self) -> bool {
+            self.thread.as_ref().is_some_and(|t| !t.is_finished())
+        }
+
+        /// Processor time used for receiving the events.
+        #[cfg(test)]
+        pub fn cpu_time(&self) -> std::time::Duration {
+            use std::os::windows::io::AsRawHandle;
+            use windows_sys::Win32::Foundation::FILETIME;
+            use windows_sys::Win32::System::Threading::GetThreadTimes;
+            let thread = self.thread.as_ref().expect("the thread runs");
+            let zero = FILETIME {
+                dwLowDateTime: 0,
+                dwHighDateTime: 0,
+            };
+            let mut t = [zero; 4];
+            let [created, exited, kernel, user] = &mut t;
+            // SAFETY: the thread's handle is valid, the times are writable.
+            unsafe { GetThreadTimes(thread.as_raw_handle(), created, exited, kernel, user) };
+            let ticks =
+                |f: &FILETIME| (u64::from(f.dwHighDateTime) << 32) | u64::from(f.dwLowDateTime);
+            std::time::Duration::from_nanos((ticks(kernel) + ticks(user)) * 100)
+        }
+
+        /// Stops the session as another program could.
+        #[cfg(test)]
+        pub fn stop_from_outside(&self) {
+            stop(&self.name);
         }
 
         pub fn take(&mut self) -> Vec<Present> {
@@ -673,6 +812,10 @@ mod imp {
     impl Source {
         pub fn start() -> Option<Self> {
             None
+        }
+
+        pub fn is_alive(&self) -> bool {
+            false
         }
 
         pub fn take(&mut self) -> Vec<Present> {
@@ -869,12 +1012,109 @@ mod tests {
         assert!(parse_live("something else\n1\n").is_none());
     }
 
+    #[test]
+    fn an_event_that_arrives_late_splits_the_frame_it_belongs_to() {
+        let mut stats = FrameStats::default();
+        let mut events = presents(7, Via::Runtime, 1, T0, &[10.0; 1000]);
+        let late: Vec<_> = events.drain(500..503).collect();
+        let now = T0 + 10_000 + LAG_MS;
+        let r = stats.read(events, now, &game());
+        assert_eq!(r.programs[0].span_longest_ms, 40.0, "a gap so far");
+        let r = stats.read(late, now + 1000, &game());
+        assert!((r.programs[0].span_longest_ms - 10.0).abs() < 0.1);
+        assert!((r.programs[0].average_fps - 100.0).abs() < 0.1);
+        // The same event once more changes nothing.
+        let again = presents(7, Via::Runtime, 1, T0 + 5000, &[]);
+        let r = stats.read(again, now + 2000, &game());
+        assert!((r.programs[0].average_fps - 100.0).abs() < 0.1);
+    }
+
+    /// Several MCP servers (one per assistant session), the app and the
+    /// service measure at once; a crashed one leaves nothing behind.
+    #[cfg(windows)]
+    #[test]
+    fn sources_do_not_end_each_other_and_an_ended_one_starts_again() {
+        let me = std::process::id();
+        assert_eq!(
+            imp::owner(&format!("GlassTask frames (tm mcp {me} 3)")),
+            Some(("tm mcp", me))
+        );
+        assert_eq!(imp::owner("GlassTask network (tm-mcp)"), None);
+        assert!(!imp::is_running("no-such-program", me), "the ID was reused");
+        let Some(mut first) = FrameReader::new() else {
+            eprintln!("skipped: no administrator rights");
+            return;
+        };
+        let _second = FrameReader::new().expect("a second session");
+        std::thread::sleep(std::time::Duration::from_millis(500));
+        assert!(first.read(&[]).is_some(), "still measuring");
+        first.source.stop_from_outside();
+        for _ in 0..50 {
+            if !first.source.is_alive() {
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(100));
+        }
+        assert!(!first.source.is_alive());
+        assert!(first.read(&[]).is_some(), "started again at once");
+        assert!(first.source.is_alive());
+        // Ended again right away: not available, rather than no programs.
+        first.source.stop_from_outside();
+        for _ in 0..50 {
+            if !first.source.is_alive() {
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(100));
+        }
+        assert_eq!(first.read(&[]), None);
+    }
+
+    /// One test at a time draws: a program's busiest window counts.
+    #[cfg(windows)]
+    static DRAWING: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
+    /// What receiving the events costs, with far more of them than any game
+    /// draws. Shown in the output of a passing test, too.
+    #[cfg(windows)]
+    #[test]
+    fn receiving_the_events_costs_next_to_nothing() {
+        use std::io::Write;
+        use std::time::{Duration, Instant};
+        let _drawing = DRAWING.lock().unwrap_or_else(|e| e.into_inner());
+        let Some(mut source) = imp::Source::start() else {
+            eprintln!("skipped: no administrator rights");
+            return;
+        };
+        let Some(window) = test_window::Window::new() else {
+            eprintln!("skipped: no desktop to draw on");
+            return;
+        };
+        let started = Instant::now();
+        let mut presented = 0u32;
+        while started.elapsed() < Duration::from_secs(4) {
+            window.present();
+            presented += 1;
+        }
+        std::thread::sleep(Duration::from_millis(LAG_MS));
+        let events = source.take().len();
+        let cpu = source.cpu_time();
+        let each = cpu.as_secs_f64() * 1e6 / events.max(1) as f64;
+        let _ = writeln!(
+            std::io::stderr(),
+            "present events: {presented} presented, {events} received, {cpu:?} CPU, {each:.2} µs each"
+        );
+        assert!(events > 0);
+        // 300 a second at 30 µs each would be 1 % of one core.
+        assert!(each < 30.0, "{each} µs per event");
+    }
+
     /// Draws into a real window with a deliberate stutter and measures it.
     /// Needs administrator rights and a desktop; skipped without.
     #[cfg(windows)]
     #[test]
     fn measures_a_real_programs_frames_and_its_stutter() {
         use std::time::{Duration, Instant};
+        let _drawing = DRAWING.lock().unwrap_or_else(|e| e.into_inner());
         let Some(mut reader) = FrameReader::new() else {
             eprintln!("skipped: no administrator rights");
             return;

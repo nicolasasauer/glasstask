@@ -43,10 +43,10 @@ class StoredWindow {
        batteryCharge = _devices(devices, 6),
        batteryPower = _devices(devices, 7),
        longestFrames = [
-         for (final s in _devices(devices, 21))
+         for (final s in _devices(devices, 31))
            DeviceSeries(s.key, s.peaks ?? s.points),
        ],
-       frameRates = _devices(devices, 20, fold: false),
+       frameRates = _devices(devices, 30, fold: false),
        cpu = _series(points, (p) => (p.cpuAvg, p.cpuMax)),
        memory = _series(points, (p) {
          if (p.memoryTotal <= 0) return (null, null);

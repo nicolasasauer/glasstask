@@ -196,7 +196,7 @@ void main() {
             const left = 100.0, right = 25.0;
             await mouse.moveTo(
               Offset(
-                rect.left + left + (rect.width - left - right) * 0.786,
+                rect.left + left + (rect.width - left - right) * 0.779,
                 rect.center.dy,
               ),
             );

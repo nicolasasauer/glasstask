@@ -589,7 +589,7 @@ void main() {
       fromMs: 0,
       toMs: 120000,
       points: [historyPoint(0)],
-      devices: [series(20, 90, 95), series(21, 12, 250)],
+      devices: [series(30, 90, 95), series(31, 12, 250)],
     );
     expect(w.longestFrames.single.key, 'game.exe');
     expect(w.longestFrames.single.points.map((p) => p.value), [250, 12]);

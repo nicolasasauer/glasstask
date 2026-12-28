@@ -205,7 +205,7 @@ impl Collector {
     /// administrator, else the background service's reading while it runs.
     fn read_frames(&mut self, list: &[ProcessSnapshot]) -> Option<FramesSnapshot> {
         match (&mut self.process_frames, &self.service_net) {
-            (Some(r), _) => Some(r.read(list)),
+            (Some(r), _) => r.read(list),
             (None, Some(dir)) => {
                 crate::process_frames::read_live(dir, now_ms(), SERVICE_NET_MAX_AGE_MS)
             }

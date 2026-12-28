@@ -91,14 +91,14 @@ pub enum DeviceKind {
     /// An adapter's sent bytes per second.
     NetworkSent = 9,
     /// A program's frames per second (`device` is its name).
-    FrameRate = 20,
+    FrameRate = 30,
     /// A program's longest frame, in milliseconds: the maximum over a
     /// minute is that minute's worst stutter.
-    LongestFrame = 21,
+    LongestFrame = 31,
     /// The average of a program's slowest 1 % of frames over the minute
     /// before, in milliseconds (1000 / its "1 % low"): stored as a time so
     /// the maximum over a span is the worst.
-    SlowFrames = 22,
+    SlowFrames = 32,
 }
 
 impl DeviceKind {
@@ -114,9 +114,9 @@ impl DeviceKind {
             7 => Some(Self::BatteryPower),
             8 => Some(Self::NetworkReceived),
             9 => Some(Self::NetworkSent),
-            20 => Some(Self::FrameRate),
-            21 => Some(Self::LongestFrame),
-            22 => Some(Self::SlowFrames),
+            30 => Some(Self::FrameRate),
+            31 => Some(Self::LongestFrame),
+            32 => Some(Self::SlowFrames),
             _ => None,
         }
     }

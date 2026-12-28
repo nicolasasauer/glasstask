@@ -943,7 +943,8 @@ fn frame_rates(args: &Value, ctx: &mut Context, settings: &McpSettings) -> Resul
     if programs.is_empty() {
         out["note"] = json!(
             "No such program draws steadily right now. One appears after a few seconds \
-             of steady drawing; use minutes to look back."
+             of steady drawing. The first call only starts the measurement: ask again \
+             after 15 seconds before concluding that nothing draws. Use minutes to look back."
         );
     }
     Ok(out)

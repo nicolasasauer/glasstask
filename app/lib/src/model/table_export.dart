@@ -373,9 +373,9 @@ const eventColumns = [
   7 => ('battery_power', 'watts'),
   8 => ('network_received', 'bytes_per_sec'),
   9 => ('network_sent', 'bytes_per_sec'),
-  20 => ('frame_rate', 'frames_per_sec'),
-  21 => ('longest_frame', 'milliseconds'),
-  22 => ('slow_frames', 'milliseconds'),
+  30 => ('frame_rate', 'frames_per_sec'),
+  31 => ('longest_frame', 'milliseconds'),
+  32 => ('slow_frames', 'milliseconds'),
   _ => ('kind_$kind', ''),
 };
 

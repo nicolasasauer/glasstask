@@ -501,6 +501,8 @@ Done:
   hides stutters, and lists frame rate, average, 1 % low (the rate of the mean of the slowest 1 % of the frames) and
   longest frame of the last minute; the history keeps them per app, and the MCP command `frame_rates` reads both.
   The session is filtered to the four present events, so the cost follows the frames drawn, not the system's activity.
+  Windows delivers the events up to three seconds late, so readings lag 3.5 s. Each program that measures has a
+  session of its own; those of crashed runs are ended at the next start.
 - **Background service, stage 1:** `tm-agent` installs from the app and records the history while the app is
   closed; the app reads it.
 - **Releases:** one workflow builds the Windows zip and MSIX, the Linux tar.gz, the macOS zip and the

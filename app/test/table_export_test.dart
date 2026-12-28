@@ -279,7 +279,7 @@ void main() {
           'frame_rate_frames_per_sec [game.exe]': 90,
         },
       );
-      expect(deviceKindOf(21), ('longest_frame', 'milliseconds'));
+      expect(deviceKindOf(31), ('longest_frame', 'milliseconds'));
     });
 
     test('stored: averages and peaks, memory also in bytes', () {

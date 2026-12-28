@@ -195,7 +195,7 @@ class Demo {
     }
     final fps = 91 - build * 24 - longestAt(t) / 24;
     return FramesSample(
-      timestampMs: timestampMs - 1500,
+      timestampMs: timestampMs - 3500,
       programs: [
         if (t >= 60)
           ProgramFrames(
