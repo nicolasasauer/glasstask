@@ -402,8 +402,10 @@ pub fn definitions() -> Vec<Value> {
             "Measurement: start",
             "Starts measuring one program – a game, a build, an export – at a fixed interval, \
              until measurement_stop, the time limit or a minute after the program closed. \
-             Records the program's CPU, memory, GPU, disk and network use (all its processes \
-             together) and the computer's, more finely than the history does. Returns at \
+             Records the program's CPU, busiest thread, memory, GPU, graphics memory, disk and \
+             network use (all its processes together), its frame rate and longest frames (they \
+             arrive about four seconds late), and the computer's use with the graphics card's \
+             temperature, clocks, power and fan, more finely than the history does. Returns at \
              once; the measurement runs in the background while the assistant stays open. \
              One at a time.",
             json!({"type": "object", "properties": {
@@ -422,7 +424,9 @@ pub fn definitions() -> Vec<Value> {
             "Stops the running measurement and sums it up: average, minimum, maximum (and \
              when) and 95th percentile of every value. not_available names what this \
              computer doesn't report – unknown, not zero. measuring_cpu_percent is the load \
-             of the measurement itself. notes are the notes the user set meanwhile.",
+             of the measurement itself. For a game, look at fps, the maximum of \
+             longest_frame_ms (stutters) and the minimum of fps_1_percent_low (its worst \
+             minute). notes are the notes the user set meanwhile.",
             none.clone(),
         ),
         (
@@ -1175,14 +1179,7 @@ fn frame_rates(args: &Value, ctx: &mut Context, settings: &McpSettings) -> Resul
         return frame_history(args, ctx, settings, &wanted);
     }
     let Some(frames) = ctx.snapshot()?.frames else {
-        return Err(if cfg!(windows) {
-            "Frame rates are not available: Windows shares them only with administrator \
-             rights. Install or start the background service in the app's settings (an \
-             older one needs to be updated), or run the app as administrator."
-        } else {
-            "Frame rates are not available on this system yet (Windows only)."
-        }
-        .into());
+        return Err(NO_FRAME_RATES.into());
     };
     let programs: Vec<Value> = frames
         .programs
@@ -1536,6 +1533,15 @@ fn mark_own(m: &mut Map<String, Value>, name: &str) {
 fn started(start_time_s: u64) -> Option<String> {
     (start_time_s > 0).then(|| iso(start_time_s * 1000))
 }
+
+/// Why there are no frame rates.
+pub(crate) const NO_FRAME_RATES: &str = if cfg!(windows) {
+    "Frame rates are not available: Windows shares them only with administrator \
+     rights. Install or start the background service in the app's settings (an \
+     older one needs to be updated), or run the app as administrator."
+} else {
+    "Frame rates are not available on this system yet (Windows only)."
+};
 
 /// The key of a process's memory outside RAM: real swap on Linux; on
 /// Windows only an upper bound (see the tool descriptions).

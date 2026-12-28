@@ -15,9 +15,10 @@ use std::time::{Duration, Instant};
 use serde_json::{json, Map, Value};
 use tm_core::export::csv_field;
 use tm_core::history_store::StoredEvent;
-use tm_core::{ProcessSnapshot, SystemSnapshot};
+use tm_core::process_frames::ProcessFrames;
+use tm_core::{GpuSnapshot, ProcessSnapshot, SystemSnapshot};
 
-use crate::tools::{int_arg, now_ms, num_arg, program_key, str_arg, Sampler};
+use crate::tools::{int_arg, now_ms, num_arg, program_key, str_arg, Sampler, NO_FRAME_RATES};
 
 const MIB: f64 = 1024.0 * 1024.0;
 const KIB: f64 = 1024.0;
@@ -45,6 +46,26 @@ pub struct Metric {
     pub description: &'static str,
     /// Reads it; `None` where it isn't available (never 0 instead).
     pub read: fn(&Reading) -> Option<f64>,
+    /// For values that describe a time a little before the reading (frames,
+    /// see [`FramesSnapshot::timestamp_ms`]): they go to the sample of that
+    /// time. Should two readings meet there, this joins the earlier and the
+    /// later value.
+    late: Option<fn(f64, f64) -> f64>,
+}
+
+/// A value of the program's frames, which arrive late.
+const fn frames(
+    name: &'static str,
+    description: &'static str,
+    read: fn(&Reading) -> Option<f64>,
+    join: fn(f64, f64) -> f64,
+) -> Metric {
+    Metric {
+        name,
+        description,
+        read,
+        late: Some(join),
+    }
 }
 
 const fn metric(
@@ -56,6 +77,7 @@ const fn metric(
         name,
         description,
         read,
+        late: None,
     }
 }
 
@@ -68,6 +90,14 @@ pub const METRICS: &[Metric] = &[
         |r| program(r, |p| Some(f64::from(p.cpu_percent))),
     ),
     metric(
+        "busiest_thread_percent",
+        "Load of the program's busiest thread in percent of one logical processor, 0-100; near 100 it holds the program back",
+        |r| {
+            let threads = r.program.iter().filter_map(|p| p.busiest_thread_percent);
+            max(threads.map(f64::from))
+        },
+    ),
+    metric(
         "memory_mib",
         "Memory of the program in RAM (private working set on Windows, resident memory on Linux)",
         |r| program(r, |p| Some(p.memory_bytes as f64 / MIB)),
@@ -76,6 +106,34 @@ pub const METRICS: &[Metric] = &[
         "gpu_percent",
         "GPU use of the program (its busiest engine), 0-100",
         |r| program(r, |p| p.gpu_percent.map(f64::from)).map(|v| v.min(100.0)),
+    ),
+    metric(
+        "gpu_dedicated_mib",
+        "Graphics memory of the program on the card (VRAM)",
+        |r| program(r, |p| p.gpu_dedicated_bytes.map(|v| v as f64 / MIB)),
+    ),
+    metric(
+        "gpu_shared_mib",
+        "Main memory the GPU uses for the program",
+        |r| program(r, |p| p.gpu_shared_bytes.map(|v| v as f64 / MIB)),
+    ),
+    frames(
+        "fps",
+        "Frames per second of the program",
+        |r| drawing(r).map(|f| f64::from(f.fps)),
+        |_, later| later,
+    ),
+    frames(
+        "longest_frame_ms",
+        "The longest frame since the sample before, in milliseconds: a stutter is a peak",
+        |r| drawing(r)?.longest_ms.map(f64::from),
+        f64::max,
+    ),
+    frames(
+        "fps_1_percent_low",
+        "Rate of the slowest hundredth of the frames over the minute before the sample; its minimum is the worst minute",
+        |r| drawing(r).map(|f| f64::from(f.low_1_percent_fps)),
+        |_, later| later,
     ),
     metric(
         "disk_read_kib_per_s",
@@ -114,11 +172,35 @@ pub const METRICS: &[Metric] = &[
     metric(
         "system_video_memory_used_mib",
         "Graphics memory in use by all programs, on the GPU with the most of it",
-        |r| {
-            let gpus = r.system.gpus.as_ref()?;
-            let card = gpus.iter().max_by_key(|g| g.dedicated_total)?;
-            card.dedicated_used.map(|v| v as f64 / MIB)
-        },
+        |r| main_gpu(r)?.dedicated_used.map(|v| v as f64 / MIB),
+    ),
+    metric(
+        "system_gpu_temperature_celsius",
+        "Temperature of the GPU with the most graphics memory",
+        |r| main_gpu(r)?.telemetry.celsius.map(f64::from),
+    ),
+    metric(
+        "system_gpu_hotspot_celsius",
+        "Temperature of the hottest spot on that GPU",
+        |r| main_gpu(r)?.telemetry.hotspot_celsius.map(f64::from),
+    ),
+    metric("system_gpu_clock_mhz", "Clock of that GPU", |r| {
+        main_gpu(r)?.telemetry.clock_mhz.map(f64::from)
+    }),
+    metric(
+        "system_gpu_memory_clock_mhz",
+        "Clock of that GPU's memory",
+        |r| main_gpu(r)?.telemetry.memory_clock_mhz.map(f64::from),
+    ),
+    metric(
+        "system_gpu_power_watts",
+        "Power draw of that graphics card; of its chip alone where the card's isn't known",
+        |r| main_gpu(r)?.telemetry.watts().map(f64::from),
+    ),
+    metric(
+        "system_gpu_fan_rpm",
+        "Fan speed of that graphics card; 0 for a fan that stands still",
+        |r| main_gpu(r)?.telemetry.fan_rpm.map(f64::from),
     ),
     metric(
         "system_disk_active_percent",
@@ -148,6 +230,23 @@ pub const METRICS: &[Metric] = &[
         },
     ),
 ];
+
+/// The frames of the program's process that draws the fastest.
+fn drawing<'a>(r: &Reading<'a>) -> Option<&'a ProcessFrames> {
+    let frames = r.system.frames.as_ref()?;
+    frames
+        .programs
+        .iter()
+        .filter(|f| r.program.iter().any(|p| p.pid == f.pid))
+        .max_by(|a, b| a.average_fps.total_cmp(&b.average_fps))
+}
+
+/// The GPU with the most graphics memory: always the same one, unlike the
+/// busiest.
+fn main_gpu<'a>(r: &Reading<'a>) -> Option<&'a GpuSnapshot> {
+    let gpus = r.system.gpus.as_ref()?;
+    gpus.iter().max_by_key(|g| g.dedicated_total)
+}
 
 /// The sum over the program's processes of what is known; `None` if nothing is.
 fn program(r: &Reading, value: impl Fn(&ProcessSnapshot) -> Option<f64>) -> Option<f64> {
@@ -266,6 +365,8 @@ pub struct Recording {
     samples: Vec<Sample>,
     /// The program's disk values counted all its I/O (Windows).
     disk_all_io: bool,
+    /// Some reading had frame rates, if maybe of other programs only.
+    frames_known: bool,
     /// Its results were given to the assistant or saved.
     delivered: bool,
 }
@@ -282,15 +383,34 @@ impl Recording {
                 .collect(),
         };
         self.disk_all_io |= snapshot.process_disk_all_io;
+        self.frames_known |= snapshot.frames.is_some();
+        let read = |m: &Metric| (m.read)(&reading).filter(|v| v.is_finite());
         self.samples.push(Sample {
             timestamp_ms: snapshot.timestamp_ms,
             elapsed,
             processes: reading.program.len(),
             values: METRICS
                 .iter()
-                .map(|m| (m.read)(&reading).filter(|v| v.is_finite()))
+                .map(|m| read(m).filter(|_| m.late.is_none()))
                 .collect(),
         });
+        // Late values: as many samples back as they are old. Counted in
+        // samples, not looked up by time, so jitter doesn't shift them.
+        let Some(frames) = &snapshot.frames else {
+            return;
+        };
+        let age = snapshot.timestamp_ms.saturating_sub(frames.timestamp_ms);
+        let back = (age as f64 / self.interval.as_secs_f64() / 1000.0) as usize;
+        // From before the start otherwise.
+        let Some(at) = (self.samples.len() - 1).checked_sub(back) else {
+            return;
+        };
+        for (i, m) in METRICS.iter().enumerate() {
+            if let (Some(join), Some(v)) = (m.late, read(m)) {
+                let slot = &mut self.samples[at].values[i];
+                *slot = Some(slot.map_or(v, |earlier| join(earlier, v)));
+            }
+        }
     }
 
     /// Whether the program has been gone for [`GONE_AFTER`].
@@ -350,6 +470,9 @@ impl Recording {
                 "disk_note".into(),
                 json!("The program's disk values count all its I/O (network and devices too), not only the disk."),
             );
+        }
+        if !self.frames_known && !self.samples.is_empty() {
+            o.insert("frame_rate_note".into(), json!(NO_FRAME_RATES));
         }
         if !notes.is_empty() {
             o.insert(
@@ -732,6 +855,7 @@ impl Measurements {
             ended: None,
             samples: Vec::new(),
             disk_all_io: false,
+            frames_known: false,
             delivered: false,
         }));
         let (stop, stopped) = mpsc::channel();
@@ -994,8 +1118,124 @@ mod tests {
             ended: Some((START + 90_000, End::Stopped)),
             samples: Vec::new(),
             disk_all_io: false,
+            frames_known: false,
             delivered: false,
         }
+    }
+
+    #[test]
+    fn records_the_graphics_card_threads_and_graphics_memory() {
+        let gpu = |name: &str, total: u64, celsius: Option<f32>| GpuSnapshot {
+            id: name.into(),
+            name: name.into(),
+            engines: Vec::new(),
+            dedicated_used: None,
+            dedicated_total: Some(total),
+            shared_used: None,
+            shared_total: None,
+            telemetry: tm_core::GpuTelemetry {
+                celsius,
+                chip_watts: Some(80.0),
+                fan_rpm: Some(0),
+                ..Default::default()
+            },
+        };
+        let part = |pid, thread, bytes| ProcessSnapshot {
+            busiest_thread_percent: thread,
+            gpu_dedicated_bytes: bytes,
+            ..process(pid, "game.exe", 5.0)
+        };
+        let mut s = snapshot(
+            START + 1000,
+            vec![
+                part(1, Some(97.0), Some(1 << 30)),
+                part(2, Some(12.0), Some(1 << 20)),
+                part(3, None, None),
+            ],
+        );
+        s.gpus = Some(vec![
+            gpu("card", 8 << 30, None),
+            gpu("chipset", 1 << 20, Some(50.0)),
+        ]);
+        let mut r = recording("game.exe");
+        r.add(Duration::from_secs(1), &s);
+        let out = r.summary(&[]);
+        let max = |name: &str| out["values"][name]["max"].as_f64();
+        // The fullest thread, not the threads of all processes added up.
+        assert_eq!(max("busiest_thread_percent"), Some(97.0));
+        assert_eq!(max("gpu_dedicated_mib"), Some(1025.0));
+        assert_eq!(max("system_gpu_power_watts"), Some(80.0));
+        assert_eq!(max("system_gpu_fan_rpm"), Some(0.0), "stands still");
+        // Not the other GPU's, and not 0.
+        assert_eq!(max("system_gpu_temperature_celsius"), None);
+        let missing = out["not_available"].as_array().unwrap();
+        for name in ["system_gpu_temperature_celsius", "gpu_shared_mib", "fps"] {
+            assert!(missing.contains(&json!(name)), "{name}");
+        }
+        assert!(out["frame_rate_note"].is_string(), "says why");
+    }
+
+    /// Frames are reported 3.5 seconds late: a stutter belongs to the
+    /// sample of its own time, next to the CPU and GPU of that moment.
+    #[test]
+    fn frames_go_to_the_sample_they_happened_in() {
+        let record = |interval_ms: u64, stutter_at: u64, late_by: &dyn Fn(u64) -> u64| {
+            let mut r = recording("game.exe");
+            r.interval = Duration::from_millis(interval_ms);
+            for n in 1..=12 {
+                let at = START + n * interval_ms;
+                let end_of = |n: u64| START + n * interval_ms - late_by(n);
+                let end = end_of(n);
+                // Whether the stutter ended since the reading before.
+                let stutter = START + stutter_at;
+                let stutters = end_of(n - 1) < stutter && stutter <= end;
+                let mut s = snapshot(at, vec![process(7, "game.exe", 1.0)]);
+                s.frames = Some(tm_core::FramesSnapshot {
+                    timestamp_ms: end,
+                    programs: [(7, "game.exe"), (8, "video.exe")]
+                        .map(|(pid, name)| ProcessFrames {
+                            pid,
+                            name: name.into(),
+                            fps: 60.0,
+                            longest_ms: Some(if stutters { 200.0 } else { 17.0 }),
+                            average_fps: if pid == 8 { 144.0 } else { 60.0 },
+                            low_1_percent_fps: 40.0,
+                            span_longest_ms: 200.0,
+                            span_s: 60.0,
+                        })
+                        .to_vec(),
+                });
+                r.add(Duration::from_millis(n * interval_ms), &s);
+            }
+            r
+        };
+        let column = |r: &Recording, name: &str| -> Vec<Option<f64>> {
+            let i = METRICS.iter().position(|m| m.name == name).unwrap();
+            r.samples.iter().map(|s| s.values[i]).collect()
+        };
+        // Whatever the few milliseconds of jitter on top.
+        let r = record(1000, 2000, &|n| 3500 + n % 7);
+        let longest = column(&r, "longest_frame_ms");
+        assert_eq!(longest[9..], [None; 3], "not in yet");
+        assert!(longest[..9].iter().all(Option::is_some), "{longest:?}");
+        let peak = longest.iter().position(|v| *v == Some(200.0)).unwrap();
+        assert_eq!(r.samples[peak].timestamp_ms, START + 3000);
+        assert_eq!(r.summary(&[])["values"]["fps"]["avg"], 60.0);
+        assert!(r.summary(&[]).get("frame_rate_note").is_none());
+
+        // At half a second too, every sample but the last gets its frames.
+        let r = record(500, 2000, &|n| 3500 + n % 7);
+        let fps = column(&r, "fps");
+        assert!(fps[..5].iter().all(Option::is_some), "{fps:?}");
+        assert_eq!(fps[5..], [None; 7]);
+
+        // Two readings in one sample: the stutter stays.
+        let r = record(1000, 1400, &|n| if n == 6 { 4100 } else { 3500 });
+        assert!(column(&r, "longest_frame_ms").contains(&Some(200.0)));
+
+        // Longer intervals than the delay: nothing to move.
+        let r = record(5000, 2000, &|_| 3500);
+        assert!(column(&r, "fps").iter().all(Option::is_some));
     }
 
     /// The program at 1, 2, … `cpu.len()` seconds; `None`: not running.
@@ -1088,7 +1328,7 @@ mod tests {
         let csv = text(|out| r.write_csv(out));
         let lines: Vec<&str> = csv.split("\r\n").collect();
         assert!(lines[0].starts_with(
-            "time,timestamp_ms,elapsed_seconds,processes,cpu_percent,memory_mib,gpu_percent,"
+            "time,timestamp_ms,elapsed_seconds,processes,cpu_percent,busiest_thread_percent,memory_mib,"
         ));
         let cells: Vec<&str> = lines[1].split(',').collect();
         assert_eq!(cells.len(), columns().count());
@@ -1096,7 +1336,7 @@ mod tests {
         assert_eq!(time.as_millisecond() as u64, START + 1000);
         assert_eq!(
             cells[1..7],
-            ["1796913126000", "1.0", "1", "12.35", "100.0", ""]
+            ["1796913126000", "1.0", "1", "12.35", "", "100.0"]
         );
         assert!(lines[2].contains(",2.0,0,,,"), "{}", lines[2]);
         assert_eq!((lines.len(), lines[3]), (4, ""));

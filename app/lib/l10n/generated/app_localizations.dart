@@ -3878,7 +3878,7 @@ abstract class AppLocalizations {
   /// MCP command
   ///
   /// In en, this message translates to:
-  /// **'Records one program\'s CPU, memory, GPU, disk and network use every second or so, in the background'**
+  /// **'Records one program\'s CPU, memory, GPU, disk and network use and its frame rate every second or so, in the background'**
   String get mcpToolMeasurementStartHint;
 
   /// MCP command

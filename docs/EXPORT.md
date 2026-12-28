@@ -168,18 +168,33 @@ One row per sample (every second by default, 0.5 to 60 seconds):
 | `elapsed_seconds` | Seconds since the measurement started |
 | `processes` | How many processes the program had; 0 while it wasn't running |
 | `cpu_percent` | CPU use of the program: share of the whole machine, 0–100 |
+| `busiest_thread_percent` | Load of the program's busiest thread in percent of **one** logical processor, 0–100 |
 | `memory_mib` | Memory of the program in RAM |
 | `gpu_percent` | GPU use of the program (its busiest engine), 0–100 |
+| `gpu_dedicated_mib`, `gpu_shared_mib` | Graphics memory of the program: on the card (VRAM), and main memory the GPU uses |
+| `fps` | Frames per second of the program (Windows, with administrator rights or the background service) |
+| `longest_frame_ms` | The longest frame since the sample before: a stutter is a peak |
+| `fps_1_percent_low` | Rate of the slowest 1 % of the frames over the minute before the sample; its minimum in the summary is the worst minute |
 | `disk_read_kib_per_s`, `disk_write_kib_per_s` | What the program read and wrote (on Windows without administrator rights or the background service: all its I/O) |
 | `network_received_kib_per_s`, `network_sent_kib_per_s` | Network traffic of the program |
 | `system_cpu_percent`, `system_memory_used_mib` | CPU and memory in use on the whole computer |
 | `system_gpu_percent`, `system_video_memory_used_mib` | Use of the busiest GPU; graphics memory in use on the GPU with the most of it |
+| `system_gpu_temperature_celsius`, `system_gpu_hotspot_celsius` | Temperature of the GPU with the most graphics memory, and of its hottest spot |
+| `system_gpu_clock_mhz`, `system_gpu_memory_clock_mhz` | Clock of that GPU and of its memory |
+| `system_gpu_power_watts` | Power draw of that card; of its chip alone where the card's isn't known |
+| `system_gpu_fan_rpm` | Fan speed of that card; 0 for a fan that stands still |
 | `system_disk_active_percent` | Active time of the busiest drive, 0–100 |
 | `system_page_out_kib_per_s` | Memory written to swap / the page file |
 | `measuring_cpu_percent` | CPU the measurement itself used |
 
-The program's values are the sum over all its processes and empty while it isn't running. A value the computer
-doesn't report is empty (`null` in JSON), never 0.
+The program's values are the sum over all its processes (the busiest thread: the highest; frames: the process that
+draws the fastest) and empty while it isn't running. A value the computer doesn't report is empty (`null` in JSON),
+never 0.
+
+Windows reports frames about 3.5 seconds late. They are entered at the sample they happened in, so a stutter stands
+beside the CPU and GPU values of its own moment; the last samples of a measurement have none. In the first minute,
+`fps_1_percent_low` also covers frames from before the start. Without administrator rights the background service
+measures the frames, one second at a time: with a longer interval, stutters in between are missed.
 
 The summary has the average, minimum, maximum (and when it was first reached) and 95th percentile of each value –
 the smallest measured value that at least 95 % of the samples don't exceed. With CSV it is a second file,

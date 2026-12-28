@@ -630,7 +630,7 @@
   "mcpToolStorageChanges": "Speicher: Was gewachsen ist",
   "mcpToolStorageChangesHint": "Welche Ordner zwischen Analysen gewachsen oder geschrumpft sind, und neu hinzugekommene größere Dateien",
   "mcpToolMeasurementStart": "Messung: Start",
-  "mcpToolMeasurementStartHint": "Zeichnet CPU, Arbeitsspeicher, GPU, Datenträger und Netzwerk eines Programms auf, etwa jede Sekunde, im Hintergrund",
+  "mcpToolMeasurementStartHint": "Zeichnet CPU, Arbeitsspeicher, GPU, Datenträger, Netzwerk und Bildrate eines Programms auf, etwa jede Sekunde, im Hintergrund",
   "mcpToolMeasurementStop": "Messung: Stopp",
   "mcpToolMeasurementStopHint": "Beendet die Messung und fasst sie zusammen: Mittel, Maximum und 95. Perzentil",
   "mcpToolMeasurementResult": "Messung: Ergebnis",
