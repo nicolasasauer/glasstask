@@ -29,6 +29,12 @@ pub struct ProcessSnapshot {
     /// isn't known (see [`crate::process_net`]).
     pub net_received_bytes_per_sec: Option<u64>,
     pub net_sent_bytes_per_sec: Option<u64>,
+    /// Load of the process's busiest thread, in percent of **one** logical
+    /// processor (0–100): near 100, that thread holds the program back even
+    /// where [`ProcessSnapshot::cpu_percent`] is low. `None` where it isn't
+    /// known, and on Linux for processes that use next to no CPU (see
+    /// [`crate::thread_load`]).
+    pub busiest_thread_percent: Option<f32>,
 }
 
 impl ProcessSnapshot {
@@ -58,6 +64,7 @@ impl ProcessSnapshot {
             swap_bytes: None,
             net_received_bytes_per_sec: None,
             net_sent_bytes_per_sec: None,
+            busiest_thread_percent: None,
         }
     }
 }

@@ -2122,6 +2122,16 @@
     "description": "Process details: note when the cores a process ran on are unknown",
     "placeholders": { "os": {"type": "String"} }
   },
+  "columnThread": "Busiest thread",
+  "@columnThread": { "description": "Process list: column with the load of a process's busiest single thread, percent of one core" },
+  "busiestThread": "Busiest thread",
+  "busiestThreadValue": "{percent} of one core",
+  "@busiestThreadValue": { "description": "Process details: load of the busiest thread", "placeholders": { "percent": {"type": "String"} } },
+  "busiestThreadFull": "{percent} of one core – full",
+  "@busiestThreadFull": { "description": "Process details: the busiest thread fills its core", "placeholders": { "percent": {"type": "String"} } },
+  "busiestThreadHint": "How much of one core the process's busiest thread used in the last second. A thread can't use more than one core: near 100 %, it holds the program back, even while the total CPU usage looks low. Often the case in games.",
+  "threadFullMark": "One thread fills a core ({percent}) and may hold the program back",
+  "@threadFullMark": { "description": "Process list: tooltip of the mark beside the CPU value", "placeholders": { "percent": {"type": "String"} } },
   "coreUse": "Core {n}: {percent}",
   "@coreUse": {
     "description": "Process details: tooltip of one core",

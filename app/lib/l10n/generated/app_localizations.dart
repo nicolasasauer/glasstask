@@ -3485,6 +3485,42 @@ abstract class AppLocalizations {
   /// **'{os, select, windows{Windows tells which cores a process runs on only with administrator rights; shown are the cores it may use.} macos{macOS doesn\'t tell which cores a process runs on; shown are the cores it may use.} other{For another user\'s process, Linux tells which cores it runs on only with root rights; shown are the cores it may use.}}'**
   String coresUnknownHint(String os);
 
+  /// Process list: column with the load of a process's busiest single thread, percent of one core
+  ///
+  /// In en, this message translates to:
+  /// **'Busiest thread'**
+  String get columnThread;
+
+  /// No description provided for @busiestThread.
+  ///
+  /// In en, this message translates to:
+  /// **'Busiest thread'**
+  String get busiestThread;
+
+  /// Process details: load of the busiest thread
+  ///
+  /// In en, this message translates to:
+  /// **'{percent} of one core'**
+  String busiestThreadValue(String percent);
+
+  /// Process details: the busiest thread fills its core
+  ///
+  /// In en, this message translates to:
+  /// **'{percent} of one core – full'**
+  String busiestThreadFull(String percent);
+
+  /// No description provided for @busiestThreadHint.
+  ///
+  /// In en, this message translates to:
+  /// **'How much of one core the process\'s busiest thread used in the last second. A thread can\'t use more than one core: near 100 %, it holds the program back, even while the total CPU usage looks low. Often the case in games.'**
+  String get busiestThreadHint;
+
+  /// Process list: tooltip of the mark beside the CPU value
+  ///
+  /// In en, this message translates to:
+  /// **'One thread fills a core ({percent}) and may hold the program back'**
+  String threadFullMark(String percent);
+
   /// Process details: tooltip of one core
   ///
   /// In en, this message translates to:

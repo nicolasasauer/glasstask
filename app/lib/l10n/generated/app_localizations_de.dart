@@ -2290,6 +2290,31 @@ class AppLocalizationsDe extends AppLocalizations {
   }
 
   @override
+  String get columnThread => 'Stärkster Thread';
+
+  @override
+  String get busiestThread => 'Stärkster Thread';
+
+  @override
+  String busiestThreadValue(String percent) {
+    return '$percent eines Kerns';
+  }
+
+  @override
+  String busiestThreadFull(String percent) {
+    return '$percent eines Kerns – voll';
+  }
+
+  @override
+  String get busiestThreadHint =>
+      'Wie viel eines Kerns der am stärksten ausgelastete Thread des Prozesses in der letzten Sekunde genutzt hat. Mehr als einen Kern kann ein Thread nicht nutzen: Nahe 100 % bremst er das Programm aus, auch wenn die CPU-Auslastung insgesamt niedrig aussieht. Bei Spielen ist das oft so.';
+
+  @override
+  String threadFullMark(String percent) {
+    return 'Ein Thread füllt einen Kern ($percent) und bremst das Programm womöglich aus';
+  }
+
+  @override
   String coreUse(String n, String percent) {
     return 'Kern $n: $percent';
   }

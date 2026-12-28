@@ -7,6 +7,7 @@ import 'process_arrangement.dart';
 enum ProcessColumn {
   pid(ProcessSortKey.pid, 72),
   cpu(ProcessSortKey.cpu, 96),
+  thread(ProcessSortKey.thread, 136),
   memory(ProcessSortKey.memory, 120),
   disk(ProcessSortKey.disk, 112),
   diskRead(ProcessSortKey.diskRead, 112),
@@ -51,6 +52,7 @@ class ColumnLayout {
     [
       ProcessColumn.pid,
       ProcessColumn.cpu,
+      ProcessColumn.thread,
       ProcessColumn.memory,
       ProcessColumn.disk,
       ProcessColumn.network,
@@ -63,6 +65,7 @@ class ColumnLayout {
       ProcessColumn.started,
     ],
     {
+      ProcessColumn.thread,
       ProcessColumn.diskRead,
       ProcessColumn.diskWrite,
       ProcessColumn.netReceived,

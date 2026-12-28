@@ -253,6 +253,9 @@ class Demo {
   /// administrator rights or the background service).
   bool diskAllIo = false;
 
+  /// A game held back by one thread: little CPU in total, one core full.
+  bool game = false;
+
   SystemSample sampleAt(int t, int timestampMs) {
     final processes = <ProcessSample>[];
     // Each process's network traffic, filled in once the totals are known.
@@ -315,9 +318,33 @@ class Demo {
           diskWriteBytesPerSec: w,
           gpuPercent: g,
           startTimeS: p.startTimeS,
+          // Spread over about three threads.
+          busiestThreadPercent: math.min(88, c * _cores / 3),
           swapBytes: p.name == 'firefox.exe' ? 40 * _mib : 2 * _mib,
           netReceivedBytesPerSec: networkPerProcess ? down : null,
           netSentBytesPerSec: networkPerProcess ? up : null,
+        ),
+      );
+    }
+    if (game) {
+      final n = _video.next();
+      cpu += 9 + n;
+      processes.add(
+        ProcessSample(
+          pid: 9200,
+          parentPid: 3120,
+          name: 'game.exe',
+          exePath: r'C:\Games\Demo\game.exe',
+          cpuPercent: 9 + n,
+          memoryBytes: 3 * _gib,
+          diskReadBytesPerSec: 0,
+          diskWriteBytesPerSec: 0,
+          gpuPercent: 58 + n * 6,
+          startTimeS: demoStartS - 900,
+          swapBytes: 5 * _mib,
+          netReceivedBytesPerSec: 0,
+          netSentBytesPerSec: 0,
+          busiestThreadPercent: 97 + n * 2,
         ),
       );
     }
@@ -564,6 +591,7 @@ Future<StreamController<SystemSample>> pumpDemo(
   List<String> comparedApps = const [],
   bool networkPerProcess = true,
   bool diskAllIo = false,
+  bool game = false,
   UpdateChecker Function(AppSettings settings)? updates,
   ProcessIconSource? icons,
   WindowMode? windowMode,
@@ -580,6 +608,7 @@ Future<StreamController<SystemSample>> pumpDemo(
   final demo = Demo()
     ..networkPerProcess = networkPerProcess
     ..diskAllIo = diskAllIo
+    ..game = game
     ..sensors = sensors;
   final stream = StreamController<SystemSample>();
   final controller = MonitorController(stream.stream);

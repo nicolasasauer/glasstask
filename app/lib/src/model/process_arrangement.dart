@@ -10,6 +10,7 @@ enum ProcessSortKey {
   name,
   pid,
   cpu,
+  thread,
   memory,
   disk,
   gpu,
@@ -21,6 +22,9 @@ enum ProcessSortKey {
   netSent,
   started,
 }
+
+/// Load from which a thread counts as filling its core, and is marked.
+const fullThreadPercent = 90.0;
 
 /// How the process list is laid out.
 enum ProcessView {
@@ -50,6 +54,7 @@ class ProcessRow {
     this.process,
     this.appExePath,
     this.gpuPercent,
+    this.busiestThreadPercent,
     this.swapBytes,
     this.netReceivedBytesPerSec,
     this.netSentBytesPerSec,
@@ -78,6 +83,14 @@ class ProcessRow {
   /// member that started first.
   final int? startTimeS;
   final double? gpuPercent;
+
+  /// Load of the busiest thread in percent of one core, for a group of the
+  /// fullest among its members; `null` where unknown (see
+  /// [ProcessSample.busiestThreadPercent]).
+  final double? busiestThreadPercent;
+
+  /// A single thread uses (nearly) a whole core and so limits the program.
+  bool get threadFull => (busiestThreadPercent ?? 0) >= fullThreadPercent;
 
   /// Memory not in RAM (see [ProcessSample.swapBytes]).
   final int? swapBytes;
@@ -204,6 +217,7 @@ ProcessRow _processRow(
   diskWriteBytesPerSec: p.diskWriteBytesPerSec,
   startTimeS: p.startTimeS,
   gpuPercent: p.gpuPercent,
+  busiestThreadPercent: p.busiestThreadPercent,
   swapBytes: p.swapBytes,
   netReceivedBytesPerSec: p.netReceivedBytesPerSec,
   netSentBytesPerSec: p.netSentBytesPerSec,
@@ -224,6 +238,9 @@ Comparator<ProcessRow> _comparator(
       ),
       ProcessSortKey.pid => (a.pid ?? -1).compareTo(b.pid ?? -1),
       ProcessSortKey.cpu => a.cpuPercent.compareTo(b.cpuPercent),
+      ProcessSortKey.thread => (a.busiestThreadPercent ?? -1).compareTo(
+        b.busiestThreadPercent ?? -1,
+      ),
       ProcessSortKey.memory => a.memoryBytes.compareTo(b.memoryBytes),
       ProcessSortKey.disk => a.diskBytesPerSec.compareTo(b.diskBytesPerSec),
       ProcessSortKey.gpu => (a.gpuPercent ?? -1).compareTo(b.gpuPercent ?? -1),
@@ -389,6 +406,9 @@ List<ProcessRow> _appRows(
       continue;
     }
     final gpus = members.map((p) => p.gpuPercent).whereType<double>();
+    final threads = members
+        .map((p) => p.busiestThreadPercent)
+        .whereType<double>();
     final swaps = members.map((p) => p.swapBytes).whereType<int>();
     final received = members
         .map((p) => p.netReceivedBytesPerSec)
@@ -412,6 +432,8 @@ List<ProcessRow> _appRows(
         ),
         startTimeS: members.map((p) => p.startTimeS).reduce(math.min),
         gpuPercent: gpus.isEmpty ? null : gpus.fold<double>(0, (s, g) => s + g),
+        // Threads don't add up.
+        busiestThreadPercent: threads.isEmpty ? null : threads.reduce(math.max),
         swapBytes: swaps.isEmpty ? null : swaps.fold<int>(0, (s, b) => s + b),
         netReceivedBytesPerSec: received.isEmpty
             ? null

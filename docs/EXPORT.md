@@ -59,6 +59,7 @@ Fractions (percentages) have at most two decimals; byte counts and rates are who
 | `not_in_ram_bytes` | Memory not in RAM: in swap (Linux, exact), or private memory outside the working set (Windows, an upper bound: paged out, compressed, or never touched); empty if unknown |
 | `started_utc` | When the process started, ISO 8601 in UTC |
 | `executable` | Full path of the program file; empty if it can't be read (other users' processes) |
+| `busiest_thread_percent` | Load of the process's busiest thread in percent of **one** logical processor, 0–100. Near 100, that thread holds the program back even where `cpu_percent` is low; empty if unknown (macOS; on Linux also processes that use next to no CPU) |
 
 ### System history (`system_history`)
 
@@ -91,7 +92,7 @@ of each moment (the top ones by CPU, memory, disk, GPU and memory not in RAM), n
 |---|---|
 | `time_utc` | The moment (or the start of the minute), ISO 8601 in UTC |
 | `timestamp_ms` | The same, milliseconds since 1970-01-01 UTC |
-| `minute_summary` | `true`: a one-minute summary from the downsampled history (average CPU and disk; highest memory, GPU and not-in-RAM); `false`: one moment |
+| `minute_summary` | `true`: a one-minute summary from the downsampled history (average CPU, disk and busiest thread; highest memory, GPU and not-in-RAM); `false`: one moment |
 | `pid` | Process ID |
 | `name` | Process name |
 | `cpu_percent` | Share of the whole machine's CPU capacity, 0–100 |
@@ -99,6 +100,7 @@ of each moment (the top ones by CPU, memory, disk, GPU and memory not in RAM), n
 | `disk_bytes_per_sec` | Bytes read + written per second |
 | `gpu_percent` | GPU usage, 0–100; empty where not reported |
 | `not_in_ram_bytes` | Memory not in RAM; empty if unknown |
+| `busiest_thread_percent` | Load of the process's busiest thread in percent of **one** logical processor, 0–100. Near 100, that thread holds the program back even where `cpu_percent` is low; empty if unknown (macOS; on Linux also processes that use next to no CPU) |
 
 With the background service installed, the history it recorded while the app was closed is included.
 

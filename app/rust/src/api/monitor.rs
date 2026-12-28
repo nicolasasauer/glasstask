@@ -324,6 +324,11 @@ pub struct ProcessSample {
     /// (Windows without administrator rights or the background service).
     pub net_received_bytes_per_sec: Option<i64>,
     pub net_sent_bytes_per_sec: Option<i64>,
+    /// Load of the busiest thread, percent of **one** logical processor,
+    /// 0–100: near 100, that thread holds the program back even where
+    /// `cpu_percent` is low. `None` where unknown (macOS; on Linux also
+    /// for processes that use next to no CPU).
+    pub busiest_thread_percent: Option<f32>,
 }
 
 impl From<ProcessSnapshot> for ProcessSample {
@@ -342,6 +347,7 @@ impl From<ProcessSnapshot> for ProcessSample {
             swap_bytes: p.swap_bytes.map(to_i64),
             net_received_bytes_per_sec: p.net_received_bytes_per_sec.map(to_i64),
             net_sent_bytes_per_sec: p.net_sent_bytes_per_sec.map(to_i64),
+            busiest_thread_percent: p.busiest_thread_percent,
         }
     }
 }

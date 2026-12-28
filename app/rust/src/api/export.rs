@@ -97,6 +97,7 @@ fn snapshot_of(p: ProcessSample) -> ProcessSnapshot {
         swap_bytes: p.swap_bytes.map(u),
         net_received_bytes_per_sec: p.net_received_bytes_per_sec.map(u),
         net_sent_bytes_per_sec: p.net_sent_bytes_per_sec.map(u),
+        busiest_thread_percent: p.busiest_thread_percent,
     }
 }
 
@@ -126,6 +127,7 @@ mod tests {
             swap_bytes: None,
             net_received_bytes_per_sec: None,
             net_sent_bytes_per_sec: None,
+            busiest_thread_percent: None,
         }
     }
 
@@ -146,8 +148,8 @@ mod tests {
         let lines: Vec<&str> = csv.lines().collect();
         assert!(lines[0].starts_with("pid,parent_pid,name,"));
         // In the order given; unknown values empty.
-        assert_eq!(lines[1], "2,,b,1.5,2048,0,0,,,,");
-        assert_eq!(lines[2], "1,,a,1.5,2048,0,0,,,,");
+        assert_eq!(lines[1], "2,,b,1.5,2048,0,0,,,,,");
+        assert_eq!(lines[2], "1,,a,1.5,2048,0,0,,,,,");
     }
 
     #[test]

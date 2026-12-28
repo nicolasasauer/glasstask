@@ -11,6 +11,7 @@ use std::collections::HashMap;
 use std::time::Duration;
 
 use crate::process::ProcessSnapshot;
+use crate::thread_load::Threads;
 
 /// The counters of one process at one moment.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -97,16 +98,13 @@ pub(crate) fn fill_unreadable(
     }
 }
 
-/// Thread id → the id of the process it belongs to.
-pub type Threads = HashMap<u32, u32>;
-
 /// The counters of every process, by pid; empty if Windows refuses.
 pub fn read() -> HashMap<u32, NtProcess> {
     read_with_threads().0
 }
 
-/// [`read`], plus which process each thread belongs to (from the same
-/// reading).
+/// [`read`], plus every thread with its process and CPU time (from the
+/// same reading).
 #[cfg(windows)]
 pub fn read_with_threads() -> (HashMap<u32, NtProcess>, Threads) {
     imp::read()
@@ -121,6 +119,7 @@ pub fn read_with_threads() -> (HashMap<u32, NtProcess>, Threads) {
 #[cfg(windows)]
 mod imp {
     use super::{unix_seconds, NtProcess, Threads};
+    use crate::thread_load::ThreadTime;
     use std::collections::HashMap;
 
     #[repr(C)]
@@ -275,7 +274,14 @@ mod imp {
                 // SAFETY: inside this entry (checked above), 8-byte aligned
                 // as the entry is and the thread entries are 80 bytes.
                 let t = unsafe { &*base.add(at).cast::<SystemThreadInformation>() };
-                threads.insert(t.unique_thread as u32, t.unique_process as u32);
+                threads.insert(
+                    t.unique_thread as u32,
+                    ThreadTime {
+                        pid: t.unique_process as u32,
+                        started: t.create_time.max(0) as u64,
+                        cpu_time: t.kernel_time.max(0) as u64 + t.user_time.max(0) as u64,
+                    },
+                );
             }
             if e.next_entry_offset == 0 {
                 break;
@@ -293,7 +299,7 @@ mod imp {
             // The thread running this test belongs to this process.
             // SAFETY: no preconditions.
             let me = unsafe { windows_sys::Win32::System::Threading::GetCurrentThreadId() };
-            assert_eq!(threads.get(&me), Some(&std::process::id()));
+            assert_eq!(threads.get(&me).map(|t| t.pid), Some(std::process::id()));
             let me = all
                 .get(&std::process::id())
                 .expect("this process is listed");
@@ -326,6 +332,7 @@ mod tests {
             swap_bytes: None,
             net_received_bytes_per_sec: None,
             net_sent_bytes_per_sec: None,
+            busiest_thread_percent: None,
         }
     }
 

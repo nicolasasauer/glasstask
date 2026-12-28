@@ -119,6 +119,8 @@ impl ExportKind {
     }
 }
 
+const BUSIEST_THREAD: &str = "Load of the process's busiest thread in percent of one logical processor, 0-100 (near 100: that thread holds the program back); empty if unknown";
+
 /// Columns of the process list (see `docs/EXPORT.md`).
 pub const PROCESS_COLUMNS: &[Column] = &[
     col("pid", "Process ID"),
@@ -144,6 +146,7 @@ pub const PROCESS_COLUMNS: &[Column] = &[
     ),
     col("started_utc", "When the process started, ISO 8601 in UTC"),
     col("executable", "Full path of the program file; empty if it can't be read"),
+    col("busiest_thread_percent", BUSIEST_THREAD),
 ];
 
 /// Columns of the system history (see `docs/EXPORT.md`).
@@ -210,7 +213,7 @@ pub const PROCESS_HISTORY_COLUMNS: &[Column] = &[
     col("timestamp_ms", "The moment, milliseconds since 1970-01-01 UTC"),
     col(
         "minute_summary",
-        "true: a one-minute summary (average CPU and disk; highest memory, GPU and not-in-RAM); false: one moment",
+        "true: a one-minute summary (average CPU, disk and busiest thread; highest memory, GPU and not-in-RAM); false: one moment",
     ),
     col("pid", "Process ID"),
     col("name", "Process name"),
@@ -219,6 +222,7 @@ pub const PROCESS_HISTORY_COLUMNS: &[Column] = &[
     col("disk_bytes_per_sec", "Bytes read + written per second"),
     col("gpu_percent", "GPU usage, 0-100; empty where not reported"),
     col("not_in_ram_bytes", "Memory not in RAM, in bytes; empty if unknown"),
+    col("busiest_thread_percent", BUSIEST_THREAD),
 ];
 
 /// A whole export: what it is, when it was made, the range it covers and
@@ -255,6 +259,7 @@ impl Table {
                         Value::Text(iso_utc(p.start_time_s.saturating_mul(1000)))
                     },
                     p.exe_path.as_deref().into(),
+                    p.busiest_thread_percent.into(),
                 ]
             })
             .collect();
@@ -327,6 +332,7 @@ impl Table {
                         p.disk.into(),
                         p.gpu.into(),
                         p.swap.into(),
+                        p.thread.into(),
                     ]
                 })
             })
@@ -528,6 +534,7 @@ mod tests {
             swap_bytes: Some(4096),
             net_received_bytes_per_sec: None,
             net_sent_bytes_per_sec: None,
+            busiest_thread_percent: None,
         }
     }
 
@@ -571,6 +578,7 @@ mod tests {
                 swap: None,
                 net_rx: None,
                 net_tx: None,
+                thread: Some(87.5),
             }],
         }];
         let tables = [
@@ -595,15 +603,16 @@ mod tests {
         assert_eq!(
             lines[0],
             "pid,parent_pid,name,cpu_percent,memory_bytes,disk_read_bytes_per_sec,\
-             disk_write_bytes_per_sec,gpu_percent,not_in_ram_bytes,started_utc,executable"
+             disk_write_bytes_per_sec,gpu_percent,not_in_ram_bytes,started_utc,executable,\
+             busiest_thread_percent"
         );
         assert_eq!(
             lines[1],
-            "42,1,bash,12.35,1048576,10,0,,4096,2025-12-06T05:46:40Z,/usr/bin/bash"
+            "42,1,bash,12.35,1048576,10,0,,4096,2025-12-06T05:46:40Z,/usr/bin/bash,"
         );
         assert_eq!(
             lines[2],
-            "7,1,\"say \"\"hi\"\", then go\",12.35,1048576,10,0,3.5,4096,2025-12-06T05:46:40Z,"
+            "7,1,\"say \"\"hi\"\", then go\",12.35,1048576,10,0,3.5,4096,2025-12-06T05:46:40Z,,"
         );
         // Ends with a line break, nothing after it.
         assert_eq!(lines.len(), 4);
@@ -676,6 +685,7 @@ mod tests {
             swap: None,
             net_rx: None,
             net_tx: None,
+            thread: Some(87.5),
         };
         let moments = [
             ProcessesAt {
@@ -695,10 +705,13 @@ mod tests {
         );
         let lines: Vec<&str> = csv.lines().collect();
         assert_eq!(lines.len(), 4);
-        assert_eq!(lines[1], "1970-01-01T00:01:00Z,60000,true,1,p1,1,2,3,0.25,");
+        assert_eq!(
+            lines[1],
+            "1970-01-01T00:01:00Z,60000,true,1,p1,1,2,3,0.25,,87.5"
+        );
         assert_eq!(
             lines[3],
-            "1970-01-01T00:01:01Z,61000,false,3,p3,1,2,3,0.25,"
+            "1970-01-01T00:01:01Z,61000,false,3,p3,1,2,3,0.25,,87.5"
         );
     }
 

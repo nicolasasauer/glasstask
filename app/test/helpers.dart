@@ -19,6 +19,7 @@ ProcessSample process(
   int? swap,
   int? down,
   int? up,
+  double? thread,
 }) => ProcessSample(
   pid: pid,
   parentPid: parent,
@@ -33,6 +34,7 @@ ProcessSample process(
   swapBytes: swap,
   netReceivedBytesPerSec: down ?? (up == null ? null : 0),
   netSentBytesPerSec: up ?? (down == null ? null : 0),
+  busiestThreadPercent: thread,
 );
 
 SystemSample sample({
