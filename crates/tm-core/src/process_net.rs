@@ -859,6 +859,39 @@ mod tests {
         drop((client, server));
     }
 
+    /// Several MCP servers (one per assistant session), the app and the
+    /// service count at once. Needs administrator rights; skipped without.
+    #[cfg(windows)]
+    #[test]
+    fn a_second_reader_does_not_end_the_first() {
+        let Some(mut first) = ProcessNetReader::new() else {
+            eprintln!("skipped: no administrator rights");
+            return;
+        };
+        let mut second = ProcessNetReader::new().expect("a second reader");
+        // Sent to an address reserved for documentation: nobody answers,
+        // but it leaves this process.
+        let socket = std::net::UdpSocket::bind("0.0.0.0:0").unwrap();
+        let me = std::process::id();
+        let (mut by_first, mut by_second) = (0, 0);
+        for _ in 0..10 {
+            for _ in 0..50 {
+                let _ = socket.send_to(&[7; 1000], "192.0.2.1:9");
+            }
+            std::thread::sleep(std::time::Duration::from_millis(1000));
+            let sent = |r: &mut ProcessNetReader| r.read().per_pid.get(&me).map_or(0, |v| v.1);
+            by_first += sent(&mut first);
+            by_second += sent(&mut second);
+            if by_first > 0 && by_second > 0 {
+                break;
+            }
+        }
+        assert!(
+            by_first > 0 && by_second > 0,
+            "first reader: {by_first}, second reader: {by_second}"
+        );
+    }
+
     #[cfg(target_os = "linux")]
     fn own_address() -> Option<std::net::IpAddr> {
         // The address used to reach the outside; no packet is sent.

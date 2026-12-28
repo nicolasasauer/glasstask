@@ -433,35 +433,38 @@ mod tests {
         assert_eq!(parse_disk_event(&[0u8; 40], 8), None);
     }
 
-    /// Needs administrator rights; skipped without.
+    /// Several MCP servers (one per assistant session), the app and the
+    /// service count at once. Needs administrator rights; skipped without.
     #[cfg(windows)]
     #[test]
-    fn counts_this_processs_own_disk_writes() {
+    fn two_readers_both_count_this_processs_own_disk_writes() {
         use std::io::Write;
-        let Some(mut reader) = ProcessDiskReader::new() else {
+        let Some(mut first) = ProcessDiskReader::new() else {
             eprintln!("skipped: no administrator rights");
             return;
         };
+        let mut second = ProcessDiskReader::new().expect("a second reader");
         let path = std::env::temp_dir().join(format!("tm-disk-{}.bin", std::process::id()));
-        let mut written = 0u64;
-        let mut found = None;
+        let me = std::process::id();
+        let (mut by_first, mut by_second) = (0, 0);
         for _ in 0..10 {
             let mut f = std::fs::File::create(&path).unwrap();
             f.write_all(&vec![7u8; 4 << 20]).unwrap();
             f.sync_all().unwrap(); // to the disk now, from this thread
-            written += 4 << 20;
             std::thread::sleep(std::time::Duration::from_millis(1500));
             let (_, threads) = crate::nt_process::read_with_threads();
-            let reading = reader.read(&threads);
-            if let Some(&(_, w)) = reading.per_pid.get(&std::process::id()) {
-                found = Some(w);
+            let written =
+                |r: &mut ProcessDiskReader| r.read(&threads).per_pid.get(&me).map_or(0, |v| v.1);
+            by_first += written(&mut first);
+            by_second += written(&mut second);
+            if by_first > 0 && by_second > 0 {
                 break;
             }
         }
         let _ = std::fs::remove_file(&path);
         assert!(
-            found.is_some_and(|w| w > 0),
-            "no writes counted after {written} bytes"
+            by_first > 0 && by_second > 0,
+            "first reader: {by_first}, second reader: {by_second}"
         );
     }
 
