@@ -32,8 +32,9 @@ const _tools = [
   'measurement_start',
   'measurement_stop',
   'measurement_result',
-  'measurement_export',
 ];
+
+const _writeTools = ['measurement_export', 'add_note'];
 
 class FakeMcp implements McpSource {
   FakeMcp({
@@ -53,7 +54,7 @@ class FakeMcp implements McpSource {
     access: access,
     disabled: [...disabled],
     tools: _tools,
-    writeTools: const ['add_note'],
+    writeTools: _writeTools,
     serverPath: serverPath,
   );
 
@@ -68,6 +69,10 @@ class FakeMcp implements McpSource {
     this.disabled = [...disabled];
   }
 }
+
+/// What a group's header says about its commands.
+String? state(WidgetTester tester, String group) =>
+    tester.widget<Text>(find.byKey(Key('mcp-group-$group-state'))).data;
 
 void main() {
   Future<void> openDialog(
@@ -99,26 +104,30 @@ void main() {
   testWidgets('one access level, saved at once', (tester) async {
     final mcp = FakeMcp();
     await openDialog(tester, mcp);
-    expect(find.text('17 of 17 allowed'), findsOneWidget);
+    expect(state(tester, 'read'), '13 of 13 allowed');
+    expect(state(tester, 'measure'), '3 of 3 allowed');
+    expect(state(tester, 'write'), 'Off – needs “Read and write”');
 
     await tester.tap(find.byKey(const Key('mcp-access-off')));
     await tester.pumpAndSettle();
     expect(mcp.access, McpAccessLevel.off);
     expect(mcp.saves, 1);
-    expect(find.text('Off – assistants get no answer'), findsOneWidget);
+    for (final group in ['read', 'measure', 'write']) {
+      expect(state(tester, group), 'Off');
+    }
     expect(find.text('Assistants get no answer.'), findsOneWidget);
 
     await tester.tap(find.byKey(const Key('mcp-access-read')));
     await tester.pumpAndSettle();
     expect(mcp.access, McpAccessLevel.read);
 
-    // Writing adds the command for notes, and says what it may do.
+    // Writing adds its commands, and says what they may do.
     await tester.tap(find.byKey(const Key('mcp-access-readWrite')));
     await tester.pumpAndSettle();
     expect(mcp.access, McpAccessLevel.readWrite);
     expect(mcp.saves, 3);
-    expect(find.text('18 of 18 allowed'), findsOneWidget);
-    expect(find.textContaining('adding notes'), findsOneWidget);
+    expect(state(tester, 'write'), '2 of 2 allowed');
+    expect(find.textContaining('Also writes notes'), findsOneWidget);
   });
 
   testWidgets('off until allowed, with no setup to copy', (tester) async {
@@ -137,7 +146,7 @@ void main() {
     await openDialog(tester, mcp);
     // Collapsed at first.
     expect(find.byKey(const Key('mcp-tool-process_details')), findsNothing);
-    await tester.tap(find.byKey(const Key('mcp-commands')));
+    await tester.tap(find.byKey(const Key('mcp-group-read')));
     await tester.pumpAndSettle();
 
     final details = find.byKey(const Key('mcp-tool-process_details'));
@@ -145,7 +154,7 @@ void main() {
     await tester.tap(details);
     await tester.pumpAndSettle();
     expect(mcp.disabled, ['process_details']);
-    expect(find.text('16 of 17 allowed'), findsOneWidget);
+    expect(state(tester, 'read'), '12 of 13 allowed');
 
     await tester.tap(details);
     await tester.pumpAndSettle();
@@ -159,11 +168,23 @@ void main() {
     expect(tile.onChanged, isNull);
   });
 
-  testWidgets('the command for notes needs "read & write"', (tester) async {
+  testWidgets('the commands that write have their own group and level', (
+    tester,
+  ) async {
     final mcp = FakeMcp();
     await openDialog(tester, mcp);
-    await tester.tap(find.byKey(const Key('mcp-commands')));
+    final group = find.byKey(const Key('mcp-group-write'));
+    await tester.ensureVisible(group);
     await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('mcp-group-write-state')));
+    await tester.pumpAndSettle();
+    // Only what writes is in the group for writing.
+    expect(
+      tester
+          .widgetList<SwitchListTile>(find.byType(SwitchListTile))
+          .map((t) => t.key),
+      [for (final t in _writeTools) Key('mcp-tool-$t')],
+    );
     final tile = find.byKey(const Key('mcp-tool-add_note'));
     SwitchListTile widget() => tester.widget<SwitchListTile>(tile);
     expect(widget().value, isFalse);
@@ -221,7 +242,7 @@ void main() {
   testWidgets('every command has a name and an explanation', (tester) async {
     for (final locale in AppLocalizations.supportedLocales) {
       final l10n = lookupAppLocalizations(locale);
-      for (final tool in _tools) {
+      for (final tool in [..._tools, ..._writeTools]) {
         final (name, hint) = mcpToolLabel(l10n, tool);
         expect(name, isNot(tool), reason: '$locale');
         expect(hint, isNotEmpty, reason: '$locale $tool');
@@ -252,9 +273,12 @@ void main() {
       locale: const Locale('de'),
       size: const Size(360, 700),
     );
-    await tester.ensureVisible(find.byKey(const Key('mcp-commands')));
-    await tester.tap(find.byKey(const Key('mcp-commands')));
-    await tester.pumpAndSettle();
+    for (final group in ['write', 'measure', 'read']) {
+      final tile = find.byKey(Key('mcp-group-$group'));
+      await tester.ensureVisible(tile);
+      await tester.tap(find.byKey(Key('mcp-group-$group-state')));
+      await tester.pumpAndSettle();
+    }
     expect(find.text('Befehle'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
@@ -299,7 +323,7 @@ void main() {
       await openSettings(tester, mcp);
       final entry = find.byKey(const Key('settings-mcp'));
       await tester.ensureVisible(entry);
-      expect(find.text('Reading allowed · 16 of 17 commands'), findsOneWidget);
+      expect(find.text('Reading allowed · 15 of 16 commands'), findsOneWidget);
 
       await tester.tap(entry);
       await tester.pumpAndSettle();

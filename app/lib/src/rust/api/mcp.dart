@@ -35,7 +35,7 @@ class McpSettingsInfo {
   /// All reading commands, in the order to list them.
   final List<String> tools;
 
-  /// The commands that change something, listed after them.
+  /// The commands that write something, listed after them.
   final List<String> writeTools;
 
   /// The server program shipped next to the app, if this build has one.

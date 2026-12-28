@@ -1,6 +1,6 @@
-// Renders the MCP dialog's list of commands for review: without the
-// measurement commands (before) and with them, in English and German, light
-// and dark, wide and narrow.
+// Renders the MCP dialog for review: its groups of commands, closed and with
+// the writing one open, in English and German, light and dark, wide and
+// narrow.
 //
 //   cd app && flutter test tool/mcp_dialog_screenshots_test.dart --update-goldens
 //
@@ -20,7 +20,7 @@ import 'demo.dart';
 
 final _tag = Platform.environment['DESIGN_REVIEW_TAG'] ?? 'current';
 
-const _before = [
+const _tools = [
   'system_overview',
   'list_processes',
   'process_details',
@@ -34,25 +34,22 @@ const _before = [
   'storage_overview',
   'storage_folders',
   'storage_changes',
-];
-const _added = [
   'measurement_start',
   'measurement_stop',
   'measurement_result',
-  'measurement_export',
 ];
 
 class _Mcp implements McpSource {
-  _Mcp(this.tools);
+  _Mcp(this.access);
 
-  final List<String> tools;
+  final McpAccessLevel access;
 
   @override
   McpSettingsInfo load() => McpSettingsInfo(
-    access: McpAccessLevel.read,
+    access: access,
     disabled: const [],
-    tools: tools,
-    writeTools: const [],
+    tools: _tools,
+    writeTools: const ['measurement_export', 'add_note'],
     serverPath: 'tm-mcp.exe',
   );
 
@@ -69,11 +66,8 @@ void main() {
     ('de', Brightness.dark, 1000.0),
     ('de', Brightness.light, 400.0),
   ]) {
-    for (final (state, tools) in [
-      ('before', _before),
-      ('after', [..._before, ..._added]),
-    ]) {
-      final name = '$state-$lang-${brightness.name}-${width.toInt()}';
+    for (final access in [McpAccessLevel.read, McpAccessLevel.readWrite]) {
+      final name = '${access.name}-$lang-${brightness.name}-${width.toInt()}';
       testWidgets(name, (tester) async {
         await tester.runAsync(loadFonts);
         tester.view.physicalSize = Size(width, 900) * 2;
@@ -86,14 +80,17 @@ void main() {
             supportedLocales: AppLocalizations.supportedLocales,
             debugShowCheckedModeBanner: false,
             theme: appTheme(brightness),
-            home: Scaffold(body: McpDialog(source: _Mcp(tools))),
+            home: Scaffold(body: McpDialog(source: _Mcp(access))),
           ),
         );
         await tester.pumpAndSettle();
-        await tester.tap(find.byKey(const Key('mcp-commands')));
-        await tester.pumpAndSettle();
-        await tester.ensureVisible(find.byKey(Key('mcp-tool-${tools.last}')));
-        await tester.pumpAndSettle();
+        if (access == McpAccessLevel.readWrite) {
+          final group = find.byKey(const Key('mcp-group-write-state'));
+          await tester.ensureVisible(group);
+          await tester.pumpAndSettle();
+          await tester.tap(group);
+          await tester.pumpAndSettle();
+        }
         await expectLater(
           find.byType(McpDialog),
           matchesGoldenFile(

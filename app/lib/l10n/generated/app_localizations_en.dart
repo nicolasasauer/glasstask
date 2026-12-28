@@ -2330,7 +2330,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get mcpReadHint =>
-      'System, processes, the history and measurements – nothing is ended, changed or deleted.';
+      'Assistants see the system, processes and history, and can measure a program. They write, change and delete nothing.';
 
   @override
   String get mcpCommands => 'Commands';
@@ -2482,11 +2482,11 @@ class AppLocalizationsEn extends AppLocalizations {
       'The summary and the course of a measurement, also while it is running';
 
   @override
-  String get mcpToolMeasurementExport => 'Measurement: export';
+  String get mcpToolMeasurementExport => 'Save a measurement';
 
   @override
   String get mcpToolMeasurementExportHint =>
-      'Saves a measurement as a new CSV or JSON file in Documents/GlassTask';
+      'Writes a new CSV or JSON file to Documents/GlassTask, never over an existing one. If the assistant closes first, an unsaved measurement is saved there too';
 
   @override
   String get searchShortcut => 'Search processes';
@@ -2619,8 +2619,31 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String mcpSettingsWrite(int count, int total) {
-    return 'Reading and changing allowed · $count of $total commands';
+    return 'Reading and writing allowed · $count of $total commands';
   }
+
+  @override
+  String get mcpGroupRead => 'Read';
+
+  @override
+  String get mcpGroupReadHint => 'Only look things up';
+
+  @override
+  String get mcpGroupMeasure => 'Measure';
+
+  @override
+  String get mcpGroupMeasureHint =>
+      'Record one program, in memory only. Saving it as a file is under “Write”';
+
+  @override
+  String get mcpGroupWrite => 'Write';
+
+  @override
+  String get mcpGroupWriteHint =>
+      'The only commands that write anything: notes in GlassTask\'s history and new files with measurements';
+
+  @override
+  String get mcpGroupWriteOff => 'Off – needs “Read and write”';
 
   @override
   String get mcpAccess => 'What assistants may do';
@@ -2632,7 +2655,7 @@ class AppLocalizationsEn extends AppLocalizations {
   String get mcpAccessRead => 'Read';
 
   @override
-  String get mcpAccessReadWrite => 'Read & write';
+  String get mcpAccessReadWrite => 'Read and write';
 
   @override
   String get mcpAccessOffHint => 'Assistants get no answer.';
@@ -4142,12 +4165,12 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get mcpWriteHint =>
-      'Reading, and adding notes to GlassTask\'s history. No program or file is ended, changed or deleted.';
+      'Also writes notes into GlassTask\'s history and saves measurements as new files. Programs and your existing files stay untouched.';
 
   @override
   String get mcpToolAddNote => 'Add a note';
 
   @override
   String get mcpToolAddNoteHint =>
-      'Puts a note with a time into the history (needs “Read & write”)';
+      'Writes a note with its time into GlassTask\'s history';
 }

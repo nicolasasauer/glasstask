@@ -2345,7 +2345,7 @@ class AppLocalizationsDe extends AppLocalizations {
 
   @override
   String get mcpReadHint =>
-      'System, Prozesse, Verlauf und Messungen – nichts wird beendet, geändert oder gelöscht.';
+      'Assistenten sehen System, Prozesse und Verlauf und können ein Programm messen. Sie schreiben, ändern und löschen nichts.';
 
   @override
   String get mcpCommands => 'Befehle';
@@ -2496,11 +2496,11 @@ class AppLocalizationsDe extends AppLocalizations {
       'Zusammenfassung und Verlauf einer Messung, auch während sie läuft';
 
   @override
-  String get mcpToolMeasurementExport => 'Messung: Export';
+  String get mcpToolMeasurementExport => 'Messung speichern';
 
   @override
   String get mcpToolMeasurementExportHint =>
-      'Speichert eine Messung als neue CSV- oder JSON-Datei in Dokumente/GlassTask';
+      'Schreibt eine neue CSV- oder JSON-Datei in Dokumente/GlassTask, nie über eine vorhandene. Schließt der Assistent vorher, wird eine ungespeicherte Messung auch dort gesichert';
 
   @override
   String get searchShortcut => 'Prozesse suchen';
@@ -2636,8 +2636,31 @@ class AppLocalizationsDe extends AppLocalizations {
 
   @override
   String mcpSettingsWrite(int count, int total) {
-    return 'Lesen und Ändern erlaubt · $count von $total Befehlen';
+    return 'Lesen und Schreiben erlaubt · $count von $total Befehlen';
   }
+
+  @override
+  String get mcpGroupRead => 'Lesen';
+
+  @override
+  String get mcpGroupReadHint => 'Sehen nur nach';
+
+  @override
+  String get mcpGroupMeasure => 'Messen';
+
+  @override
+  String get mcpGroupMeasureHint =>
+      'Zeichnen ein Programm auf, nur im Arbeitsspeicher. Als Datei speichern steht unter „Schreiben“';
+
+  @override
+  String get mcpGroupWrite => 'Schreiben';
+
+  @override
+  String get mcpGroupWriteHint =>
+      'Nur diese Befehle schreiben etwas: Notizen in den Verlauf von GlassTask und neue Dateien mit Messungen';
+
+  @override
+  String get mcpGroupWriteOff => 'Aus – braucht „Lesen und Schreiben“';
 
   @override
   String get mcpAccess => 'Was Assistenten dürfen';
@@ -2649,7 +2672,7 @@ class AppLocalizationsDe extends AppLocalizations {
   String get mcpAccessRead => 'Lesen';
 
   @override
-  String get mcpAccessReadWrite => 'Lesen & Ändern';
+  String get mcpAccessReadWrite => 'Lesen und Schreiben';
 
   @override
   String get mcpAccessOffHint => 'Assistenten bekommen keine Antwort.';
@@ -4164,12 +4187,12 @@ class AppLocalizationsDe extends AppLocalizations {
 
   @override
   String get mcpWriteHint =>
-      'Lesen und Notizen in den Verlauf von GlassTask schreiben. Kein Programm und keine Datei wird beendet, geändert oder gelöscht.';
+      'Schreibt zusätzlich Notizen in den Verlauf von GlassTask und speichert Messungen als neue Dateien. Programme und deine vorhandenen Dateien bleiben unberührt.';
 
   @override
   String get mcpToolAddNote => 'Notiz hinzufügen';
 
   @override
   String get mcpToolAddNoteHint =>
-      'Schreibt eine Notiz mit Uhrzeit in den Verlauf (braucht „Lesen & Ändern“)';
+      'Schreibt eine Notiz mit Uhrzeit in den Verlauf von GlassTask';
 }

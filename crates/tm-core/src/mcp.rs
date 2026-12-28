@@ -23,8 +23,8 @@ pub const SERVER_EXE: &str = if cfg!(windows) {
 
 const SETTINGS_FILE: &str = "mcp.conf";
 
-/// The commands that change nothing, in the order the app lists them. An
-/// export of a measurement writes a new file, always in its own folder.
+/// The commands that write nothing, in the order the app lists them. A
+/// measurement is kept in memory; saving it is a writing command.
 pub const READ_TOOLS: &[&str] = &[
     "system_overview",
     "list_processes",
@@ -42,12 +42,12 @@ pub const READ_TOOLS: &[&str] = &[
     "measurement_start",
     "measurement_stop",
     "measurement_result",
-    "measurement_export",
 ];
 
-/// The commands that change something, listed after [`READ_TOOLS`]. They
-/// need [`McpAccess::ReadWrite`].
-pub const WRITE_TOOLS: &[&str] = &["add_note"];
+/// The commands that write something, listed after [`READ_TOOLS`]. They
+/// need [`McpAccess::ReadWrite`]. Every command that leaves anything on the
+/// computer belongs here, so that "Read" can promise to write nothing.
+pub const WRITE_TOOLS: &[&str] = &["measurement_export", "add_note"];
 
 /// How far an assistant may go. Writing always includes reading.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -57,8 +57,8 @@ pub enum McpAccess {
     Off,
     /// The reading commands.
     Read,
-    /// Reading, and the commands that change something ([`WRITE_TOOLS`]):
-    /// so far only notes in the app's own history.
+    /// Reading, and the commands that write something ([`WRITE_TOOLS`]): so
+    /// far notes in the app's own history and measurements as new files.
     ReadWrite,
 }
 
