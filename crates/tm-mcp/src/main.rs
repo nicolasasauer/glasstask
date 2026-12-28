@@ -3,9 +3,10 @@
 //! An AI assistant (Claude Desktop, Claude Code and other MCP clients) starts
 //! it and talks to it over stdin/stdout. It reads what the computer is doing
 //! – live through `tm-core`, earlier from the local history – and changes
-//! nothing. Which tools it offers is chosen in the app's settings.
+//! nothing; only an export of a measurement writes a new file. Which tools it offers is chosen in the app's settings.
 
 mod events;
+mod measurement;
 mod server;
 mod storage;
 mod tools;
@@ -13,7 +14,7 @@ mod tools;
 use std::io::{BufRead, Write};
 
 const HELP: &str = "\
-tm-mcp – MCP server of GlassTask (read-only)
+tm-mcp – MCP server of GlassTask (reads, changes nothing)
 
 Started by an AI assistant, not by hand. Add it to the assistant's MCP
 configuration, for example for Claude Desktop:
@@ -66,4 +67,5 @@ fn main() {
             }
         }
     }
+    server.close();
 }
