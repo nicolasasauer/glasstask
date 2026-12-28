@@ -2962,9 +2962,10 @@ impl SseDecode for crate::api::capabilities::CapabilityFeature {
             16 => crate::api::capabilities::CapabilityFeature::StorageFast,
             17 => crate::api::capabilities::CapabilityFeature::FileLevelIo,
             18 => crate::api::capabilities::CapabilityFeature::BandwidthPerProcess,
-            19 => crate::api::capabilities::CapabilityFeature::BackgroundHistory,
-            20 => crate::api::capabilities::CapabilityFeature::FileChangesAnytime,
-            21 => crate::api::capabilities::CapabilityFeature::RemoteAccess,
+            19 => crate::api::capabilities::CapabilityFeature::FrameRates,
+            20 => crate::api::capabilities::CapabilityFeature::BackgroundHistory,
+            21 => crate::api::capabilities::CapabilityFeature::FileChangesAnytime,
+            22 => crate::api::capabilities::CapabilityFeature::RemoteAccess,
             _ => unreachable!("Invalid variant for CapabilityFeature: {}", inner),
         };
     }
@@ -3340,6 +3341,18 @@ impl SseDecode for crate::api::storage::FolderSizeAt {
     }
 }
 
+impl SseDecode for crate::api::monitor::FramesSample {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut var_timestampMs = <i64>::sse_decode(deserializer);
+        let mut var_programs = <Vec<crate::api::monitor::ProgramFrames>>::sse_decode(deserializer);
+        return crate::api::monitor::FramesSample {
+            timestamp_ms: var_timestampMs,
+            programs: var_programs,
+        };
+    }
+}
+
 impl SseDecode for crate::api::monitor::GpuEngineSample {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
@@ -3380,6 +3393,11 @@ impl SseDecode for crate::api::monitor::GpuSample {
         let mut var_dedicatedTotalBytes = <Option<i64>>::sse_decode(deserializer);
         let mut var_sharedUsedBytes = <Option<i64>>::sse_decode(deserializer);
         let mut var_sharedTotalBytes = <Option<i64>>::sse_decode(deserializer);
+        let mut var_hotspotCelsius = <Option<f32>>::sse_decode(deserializer);
+        let mut var_clockMhz = <Option<u32>>::sse_decode(deserializer);
+        let mut var_memoryClockMhz = <Option<u32>>::sse_decode(deserializer);
+        let mut var_powerWatts = <Option<f32>>::sse_decode(deserializer);
+        let mut var_powerOfBoard = <bool>::sse_decode(deserializer);
         return crate::api::monitor::GpuSample {
             id: var_id,
             name: var_name,
@@ -3388,6 +3406,11 @@ impl SseDecode for crate::api::monitor::GpuSample {
             dedicated_total_bytes: var_dedicatedTotalBytes,
             shared_used_bytes: var_sharedUsedBytes,
             shared_total_bytes: var_sharedTotalBytes,
+            hotspot_celsius: var_hotspotCelsius,
+            clock_mhz: var_clockMhz,
+            memory_clock_mhz: var_memoryClockMhz,
+            power_watts: var_powerWatts,
+            power_of_board: var_powerOfBoard,
         };
     }
 }
@@ -3556,6 +3579,8 @@ impl SseDecode for crate::api::history::HistoryProcess {
         let mut var_swap = <Option<i64>>::sse_decode(deserializer);
         let mut var_netReceived = <Option<i64>>::sse_decode(deserializer);
         let mut var_netSent = <Option<i64>>::sse_decode(deserializer);
+        let mut var_gpuDedicated = <Option<i64>>::sse_decode(deserializer);
+        let mut var_gpuShared = <Option<i64>>::sse_decode(deserializer);
         return crate::api::history::HistoryProcess {
             pid: var_pid,
             name: var_name,
@@ -3566,6 +3591,8 @@ impl SseDecode for crate::api::history::HistoryProcess {
             swap: var_swap,
             net_received: var_netReceived,
             net_sent: var_netSent,
+            gpu_dedicated: var_gpuDedicated,
+            gpu_shared: var_gpuShared,
         };
     }
 }
@@ -4008,6 +4035,20 @@ impl SseDecode for Vec<crate::api::process_details::ProcessSearchInfo> {
     }
 }
 
+impl SseDecode for Vec<crate::api::monitor::ProgramFrames> {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut len_ = <i32>::sse_decode(deserializer);
+        let mut ans_ = Vec::with_capacity(len_ as usize);
+        for idx_ in 0..len_ {
+            ans_.push(<crate::api::monitor::ProgramFrames>::sse_decode(
+                deserializer,
+            ));
+        }
+        return ans_;
+    }
+}
+
 impl SseDecode for Vec<crate::api::storage::RecentFileInfo> {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
@@ -4314,6 +4355,19 @@ impl SseDecode for Option<crate::api::storage::FolderInfo> {
     fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
         if (<bool>::sse_decode(deserializer)) {
             return Some(<crate::api::storage::FolderInfo>::sse_decode(deserializer));
+        } else {
+            return None;
+        }
+    }
+}
+
+impl SseDecode for Option<crate::api::monitor::FramesSample> {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        if (<bool>::sse_decode(deserializer)) {
+            return Some(<crate::api::monitor::FramesSample>::sse_decode(
+                deserializer,
+            ));
         } else {
             return None;
         }
@@ -4697,6 +4751,9 @@ impl SseDecode for crate::api::monitor::ProcessSample {
         let mut var_swapBytes = <Option<i64>>::sse_decode(deserializer);
         let mut var_netReceivedBytesPerSec = <Option<i64>>::sse_decode(deserializer);
         let mut var_netSentBytesPerSec = <Option<i64>>::sse_decode(deserializer);
+        let mut var_gpuDedicatedBytes = <Option<i64>>::sse_decode(deserializer);
+        let mut var_gpuSharedBytes = <Option<i64>>::sse_decode(deserializer);
+        let mut var_busiestThreadPercent = <Option<f32>>::sse_decode(deserializer);
         return crate::api::monitor::ProcessSample {
             pid: var_pid,
             parent_pid: var_parentPid,
@@ -4711,6 +4768,9 @@ impl SseDecode for crate::api::monitor::ProcessSample {
             swap_bytes: var_swapBytes,
             net_received_bytes_per_sec: var_netReceivedBytesPerSec,
             net_sent_bytes_per_sec: var_netSentBytesPerSec,
+            gpu_dedicated_bytes: var_gpuDedicatedBytes,
+            gpu_shared_bytes: var_gpuSharedBytes,
+            busiest_thread_percent: var_busiestThreadPercent,
         };
     }
 }
@@ -4727,6 +4787,30 @@ impl SseDecode for crate::api::process_details::ProcessSearchInfo {
             start_time_s: var_startTimeS,
             command_line: var_commandLine,
             publisher: var_publisher,
+        };
+    }
+}
+
+impl SseDecode for crate::api::monitor::ProgramFrames {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut var_pid = <u32>::sse_decode(deserializer);
+        let mut var_name = <String>::sse_decode(deserializer);
+        let mut var_fps = <f32>::sse_decode(deserializer);
+        let mut var_longestMs = <Option<f32>>::sse_decode(deserializer);
+        let mut var_averageFps = <f32>::sse_decode(deserializer);
+        let mut var_low1PercentFps = <f32>::sse_decode(deserializer);
+        let mut var_spanLongestMs = <f32>::sse_decode(deserializer);
+        let mut var_spanS = <f32>::sse_decode(deserializer);
+        return crate::api::monitor::ProgramFrames {
+            pid: var_pid,
+            name: var_name,
+            fps: var_fps,
+            longest_ms: var_longestMs,
+            average_fps: var_averageFps,
+            low_1_percent_fps: var_low1PercentFps,
+            span_longest_ms: var_spanLongestMs,
+            span_s: var_spanS,
         };
     }
 }
@@ -5304,6 +5388,7 @@ impl SseDecode for crate::api::monitor::SystemSample {
         let mut var_sensors =
             <Option<crate::api::monitor::SensorsSample>>::sse_decode(deserializer);
         let mut var_processDiskAllIo = <bool>::sse_decode(deserializer);
+        let mut var_frames = <Option<crate::api::monitor::FramesSample>>::sse_decode(deserializer);
         return crate::api::monitor::SystemSample {
             timestamp_ms: var_timestampMs,
             cpu_total: var_cpuTotal,
@@ -5320,6 +5405,7 @@ impl SseDecode for crate::api::monitor::SystemSample {
             gpus: var_gpus,
             sensors: var_sensors,
             process_disk_all_io: var_processDiskAllIo,
+            frames: var_frames,
         };
     }
 }
@@ -5831,9 +5917,10 @@ impl flutter_rust_bridge::IntoDart for crate::api::capabilities::CapabilityFeatu
             Self::StorageFast => 16.into_dart(),
             Self::FileLevelIo => 17.into_dart(),
             Self::BandwidthPerProcess => 18.into_dart(),
-            Self::BackgroundHistory => 19.into_dart(),
-            Self::FileChangesAnytime => 20.into_dart(),
-            Self::RemoteAccess => 21.into_dart(),
+            Self::FrameRates => 19.into_dart(),
+            Self::BackgroundHistory => 20.into_dart(),
+            Self::FileChangesAnytime => 21.into_dart(),
+            Self::RemoteAccess => 22.into_dart(),
             _ => unreachable!(),
         }
     }
@@ -6344,6 +6431,27 @@ impl flutter_rust_bridge::IntoIntoDart<crate::api::storage::FolderSizeAt>
     }
 }
 // Codec=Dco (DartCObject based), see doc to use other codecs
+impl flutter_rust_bridge::IntoDart for crate::api::monitor::FramesSample {
+    fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
+        [
+            self.timestamp_ms.into_into_dart().into_dart(),
+            self.programs.into_into_dart().into_dart(),
+        ]
+        .into_dart()
+    }
+}
+impl flutter_rust_bridge::for_generated::IntoDartExceptPrimitive
+    for crate::api::monitor::FramesSample
+{
+}
+impl flutter_rust_bridge::IntoIntoDart<crate::api::monitor::FramesSample>
+    for crate::api::monitor::FramesSample
+{
+    fn into_into_dart(self) -> crate::api::monitor::FramesSample {
+        self
+    }
+}
+// Codec=Dco (DartCObject based), see doc to use other codecs
 impl flutter_rust_bridge::IntoDart for crate::api::monitor::GpuEngineSample {
     fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
         [
@@ -6402,6 +6510,11 @@ impl flutter_rust_bridge::IntoDart for crate::api::monitor::GpuSample {
             self.dedicated_total_bytes.into_into_dart().into_dart(),
             self.shared_used_bytes.into_into_dart().into_dart(),
             self.shared_total_bytes.into_into_dart().into_dart(),
+            self.hotspot_celsius.into_into_dart().into_dart(),
+            self.clock_mhz.into_into_dart().into_dart(),
+            self.memory_clock_mhz.into_into_dart().into_dart(),
+            self.power_watts.into_into_dart().into_dart(),
+            self.power_of_board.into_into_dart().into_dart(),
         ]
         .into_dart()
     }
@@ -6626,6 +6739,8 @@ impl flutter_rust_bridge::IntoDart for crate::api::history::HistoryProcess {
             self.swap.into_into_dart().into_dart(),
             self.net_received.into_into_dart().into_dart(),
             self.net_sent.into_into_dart().into_dart(),
+            self.gpu_dedicated.into_into_dart().into_dart(),
+            self.gpu_shared.into_into_dart().into_dart(),
         ]
         .into_dart()
     }
@@ -6948,6 +7063,9 @@ impl flutter_rust_bridge::IntoDart for crate::api::monitor::ProcessSample {
             self.swap_bytes.into_into_dart().into_dart(),
             self.net_received_bytes_per_sec.into_into_dart().into_dart(),
             self.net_sent_bytes_per_sec.into_into_dart().into_dart(),
+            self.gpu_dedicated_bytes.into_into_dart().into_dart(),
+            self.gpu_shared_bytes.into_into_dart().into_dart(),
+            self.busiest_thread_percent.into_into_dart().into_dart(),
         ]
         .into_dart()
     }
@@ -6983,6 +7101,33 @@ impl flutter_rust_bridge::IntoIntoDart<crate::api::process_details::ProcessSearc
     for crate::api::process_details::ProcessSearchInfo
 {
     fn into_into_dart(self) -> crate::api::process_details::ProcessSearchInfo {
+        self
+    }
+}
+// Codec=Dco (DartCObject based), see doc to use other codecs
+impl flutter_rust_bridge::IntoDart for crate::api::monitor::ProgramFrames {
+    fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
+        [
+            self.pid.into_into_dart().into_dart(),
+            self.name.into_into_dart().into_dart(),
+            self.fps.into_into_dart().into_dart(),
+            self.longest_ms.into_into_dart().into_dart(),
+            self.average_fps.into_into_dart().into_dart(),
+            self.low_1_percent_fps.into_into_dart().into_dart(),
+            self.span_longest_ms.into_into_dart().into_dart(),
+            self.span_s.into_into_dart().into_dart(),
+        ]
+        .into_dart()
+    }
+}
+impl flutter_rust_bridge::for_generated::IntoDartExceptPrimitive
+    for crate::api::monitor::ProgramFrames
+{
+}
+impl flutter_rust_bridge::IntoIntoDart<crate::api::monitor::ProgramFrames>
+    for crate::api::monitor::ProgramFrames
+{
+    fn into_into_dart(self) -> crate::api::monitor::ProgramFrames {
         self
     }
 }
@@ -7765,6 +7910,7 @@ impl flutter_rust_bridge::IntoDart for crate::api::monitor::SystemSample {
             self.gpus.into_into_dart().into_dart(),
             self.sensors.into_into_dart().into_dart(),
             self.process_disk_all_io.into_into_dart().into_dart(),
+            self.frames.into_into_dart().into_dart(),
         ]
         .into_dart()
     }
@@ -8066,9 +8212,10 @@ impl SseEncode for crate::api::capabilities::CapabilityFeature {
                 crate::api::capabilities::CapabilityFeature::StorageFast => 16,
                 crate::api::capabilities::CapabilityFeature::FileLevelIo => 17,
                 crate::api::capabilities::CapabilityFeature::BandwidthPerProcess => 18,
-                crate::api::capabilities::CapabilityFeature::BackgroundHistory => 19,
-                crate::api::capabilities::CapabilityFeature::FileChangesAnytime => 20,
-                crate::api::capabilities::CapabilityFeature::RemoteAccess => 21,
+                crate::api::capabilities::CapabilityFeature::FrameRates => 19,
+                crate::api::capabilities::CapabilityFeature::BackgroundHistory => 20,
+                crate::api::capabilities::CapabilityFeature::FileChangesAnytime => 21,
+                crate::api::capabilities::CapabilityFeature::RemoteAccess => 22,
                 _ => {
                     unimplemented!("");
                 }
@@ -8382,6 +8529,14 @@ impl SseEncode for crate::api::storage::FolderSizeAt {
     }
 }
 
+impl SseEncode for crate::api::monitor::FramesSample {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <i64>::sse_encode(self.timestamp_ms, serializer);
+        <Vec<crate::api::monitor::ProgramFrames>>::sse_encode(self.programs, serializer);
+    }
+}
+
 impl SseEncode for crate::api::monitor::GpuEngineSample {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
@@ -8422,6 +8577,11 @@ impl SseEncode for crate::api::monitor::GpuSample {
         <Option<i64>>::sse_encode(self.dedicated_total_bytes, serializer);
         <Option<i64>>::sse_encode(self.shared_used_bytes, serializer);
         <Option<i64>>::sse_encode(self.shared_total_bytes, serializer);
+        <Option<f32>>::sse_encode(self.hotspot_celsius, serializer);
+        <Option<u32>>::sse_encode(self.clock_mhz, serializer);
+        <Option<u32>>::sse_encode(self.memory_clock_mhz, serializer);
+        <Option<f32>>::sse_encode(self.power_watts, serializer);
+        <bool>::sse_encode(self.power_of_board, serializer);
     }
 }
 
@@ -8537,6 +8697,8 @@ impl SseEncode for crate::api::history::HistoryProcess {
         <Option<i64>>::sse_encode(self.swap, serializer);
         <Option<i64>>::sse_encode(self.net_received, serializer);
         <Option<i64>>::sse_encode(self.net_sent, serializer);
+        <Option<i64>>::sse_encode(self.gpu_dedicated, serializer);
+        <Option<i64>>::sse_encode(self.gpu_shared, serializer);
     }
 }
 
@@ -8872,6 +9034,16 @@ impl SseEncode for Vec<crate::api::process_details::ProcessSearchInfo> {
     }
 }
 
+impl SseEncode for Vec<crate::api::monitor::ProgramFrames> {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <i32>::sse_encode(self.len() as _, serializer);
+        for item in self {
+            <crate::api::monitor::ProgramFrames>::sse_encode(item, serializer);
+        }
+    }
+}
+
 impl SseEncode for Vec<crate::api::storage::RecentFileInfo> {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
@@ -9128,6 +9300,16 @@ impl SseEncode for Option<crate::api::storage::FolderInfo> {
         <bool>::sse_encode(self.is_some(), serializer);
         if let Some(value) = self {
             <crate::api::storage::FolderInfo>::sse_encode(value, serializer);
+        }
+    }
+}
+
+impl SseEncode for Option<crate::api::monitor::FramesSample> {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <bool>::sse_encode(self.is_some(), serializer);
+        if let Some(value) = self {
+            <crate::api::monitor::FramesSample>::sse_encode(value, serializer);
         }
     }
 }
@@ -9434,6 +9616,9 @@ impl SseEncode for crate::api::monitor::ProcessSample {
         <Option<i64>>::sse_encode(self.swap_bytes, serializer);
         <Option<i64>>::sse_encode(self.net_received_bytes_per_sec, serializer);
         <Option<i64>>::sse_encode(self.net_sent_bytes_per_sec, serializer);
+        <Option<i64>>::sse_encode(self.gpu_dedicated_bytes, serializer);
+        <Option<i64>>::sse_encode(self.gpu_shared_bytes, serializer);
+        <Option<f32>>::sse_encode(self.busiest_thread_percent, serializer);
     }
 }
 
@@ -9444,6 +9629,20 @@ impl SseEncode for crate::api::process_details::ProcessSearchInfo {
         <i64>::sse_encode(self.start_time_s, serializer);
         <String>::sse_encode(self.command_line, serializer);
         <Option<String>>::sse_encode(self.publisher, serializer);
+    }
+}
+
+impl SseEncode for crate::api::monitor::ProgramFrames {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <u32>::sse_encode(self.pid, serializer);
+        <String>::sse_encode(self.name, serializer);
+        <f32>::sse_encode(self.fps, serializer);
+        <Option<f32>>::sse_encode(self.longest_ms, serializer);
+        <f32>::sse_encode(self.average_fps, serializer);
+        <f32>::sse_encode(self.low_1_percent_fps, serializer);
+        <f32>::sse_encode(self.span_longest_ms, serializer);
+        <f32>::sse_encode(self.span_s, serializer);
     }
 }
 
@@ -9926,6 +10125,7 @@ impl SseEncode for crate::api::monitor::SystemSample {
         <Option<Vec<crate::api::monitor::GpuSample>>>::sse_encode(self.gpus, serializer);
         <Option<crate::api::monitor::SensorsSample>>::sse_encode(self.sensors, serializer);
         <bool>::sse_encode(self.process_disk_all_io, serializer);
+        <Option<crate::api::monitor::FramesSample>>::sse_encode(self.frames, serializer);
     }
 }
 

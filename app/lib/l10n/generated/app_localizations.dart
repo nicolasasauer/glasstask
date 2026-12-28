@@ -557,6 +557,54 @@ abstract class AppLocalizations {
   /// **'GPU'**
   String get columnGpu;
 
+  /// Process list column: graphics memory on the card
+  ///
+  /// In en, this message translates to:
+  /// **'GPU memory'**
+  String get columnGpuMemory;
+
+  /// Process list column: main memory used by the GPU
+  ///
+  /// In en, this message translates to:
+  /// **'GPU shared'**
+  String get columnGpuShared;
+
+  /// Process list: tooltip of the graphics memory columns
+  ///
+  /// In en, this message translates to:
+  /// **'The program\'s graphics memory. GPU memory is on the card (VRAM); shared is main memory the GPU uses for it, which is much slower – if it grows in a game, the card is probably full.'**
+  String get columnGpuMemoryHint;
+
+  /// Process list: tooltip of a process's graphics memory
+  ///
+  /// In en, this message translates to:
+  /// **'On the card {dedicated} · Shared {shared}'**
+  String gpuMemorySplit(String dedicated, String shared);
+
+  /// Process details, comparison and GPU page: a program's graphics memory on the card
+  ///
+  /// In en, this message translates to:
+  /// **'GPU memory (VRAM)'**
+  String get gpuMemoryDedicated;
+
+  /// Process details, comparison and GPU page: main memory the GPU uses for a program
+  ///
+  /// In en, this message translates to:
+  /// **'GPU memory (shared)'**
+  String get gpuMemoryShared;
+
+  /// GPU page: title of the list of apps with the most graphics memory
+  ///
+  /// In en, this message translates to:
+  /// **'Graphics memory by app'**
+  String get gpuMemoryByApp;
+
+  /// GPU page: the list of apps is empty
+  ///
+  /// In en, this message translates to:
+  /// **'No app uses graphics memory right now.'**
+  String get gpuMemoryNone;
+
   /// No description provided for @perSecond.
   ///
   /// In en, this message translates to:
@@ -3485,6 +3533,42 @@ abstract class AppLocalizations {
   /// **'{os, select, windows{Windows tells which cores a process runs on only with administrator rights; shown are the cores it may use.} macos{macOS doesn\'t tell which cores a process runs on; shown are the cores it may use.} other{For another user\'s process, Linux tells which cores it runs on only with root rights; shown are the cores it may use.}}'**
   String coresUnknownHint(String os);
 
+  /// Process list: column with the load of a process's busiest single thread, percent of one core
+  ///
+  /// In en, this message translates to:
+  /// **'Busiest thread'**
+  String get columnThread;
+
+  /// No description provided for @busiestThread.
+  ///
+  /// In en, this message translates to:
+  /// **'Busiest thread'**
+  String get busiestThread;
+
+  /// Process details: load of the busiest thread
+  ///
+  /// In en, this message translates to:
+  /// **'{percent} of one core'**
+  String busiestThreadValue(String percent);
+
+  /// Process details: the busiest thread fills its core
+  ///
+  /// In en, this message translates to:
+  /// **'{percent} of one core – full'**
+  String busiestThreadFull(String percent);
+
+  /// No description provided for @busiestThreadHint.
+  ///
+  /// In en, this message translates to:
+  /// **'How much of one core the process\'s busiest thread used in the last second. A thread can\'t use more than one core: near 100 %, it holds the program back, even while the total CPU usage looks low. Often the case in games.'**
+  String get busiestThreadHint;
+
+  /// Process list: tooltip of the mark beside the CPU value
+  ///
+  /// In en, this message translates to:
+  /// **'One thread fills a core ({percent}) and may hold the program back'**
+  String threadFullMark(String percent);
+
   /// Process details: tooltip of one core
   ///
   /// In en, this message translates to:
@@ -6303,6 +6387,168 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Writes a note with its time into GlassTask\'s history'**
   String get mcpToolAddNoteHint;
+
+  /// Label: the hottest spot on a graphics chip
+  ///
+  /// In en, this message translates to:
+  /// **'Hotspot'**
+  String get gpuHotspot;
+
+  /// Tooltip of gpuHotspot
+  ///
+  /// In en, this message translates to:
+  /// **'The hottest spot on the graphics chip, usually 10–20 °C above its temperature. The card slows down when it gets too hot here.'**
+  String get gpuHotspotHint;
+
+  /// Label: a graphics chip's current clock
+  ///
+  /// In en, this message translates to:
+  /// **'Clock'**
+  String get gpuClock;
+
+  /// Tooltip of gpuClock
+  ///
+  /// In en, this message translates to:
+  /// **'How fast the graphics chip runs at this moment. It drops to 0 MHz whenever the card has nothing to do, even between two frames.'**
+  String get gpuClockHint;
+
+  /// Label: the graphics memory's current clock
+  ///
+  /// In en, this message translates to:
+  /// **'Memory clock'**
+  String get gpuMemoryClock;
+
+  /// Label: a graphics card's power draw in watts
+  ///
+  /// In en, this message translates to:
+  /// **'Power draw'**
+  String get gpuPower;
+
+  /// Tooltip of gpuPower where the whole card is measured
+  ///
+  /// In en, this message translates to:
+  /// **'What the whole graphics card draws, with memory and fans.'**
+  String get gpuPowerBoardHint;
+
+  /// Tooltip of gpuPower where only the chip is measured
+  ///
+  /// In en, this message translates to:
+  /// **'What the graphics chip draws. The whole card draws more; it doesn\'t report that.'**
+  String get gpuPowerChipHint;
+
+  /// The values a graphics card does not report, e.g. Hotspot, Clock
+  ///
+  /// In en, this message translates to:
+  /// **'Not available on this card: {list}.'**
+  String gpuNotAvailable(String list);
+
+  /// No description provided for @framesChartTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Longest frame per app'**
+  String get framesChartTitle;
+
+  /// No description provided for @framesChartHint.
+  ///
+  /// In en, this message translates to:
+  /// **'How long the longest single picture (frame) of each second took. An even game draws a flat line; each spike is a stutter you may have noticed. 16.7 ms per frame are 60 pictures per second. Browsers and videos draw only when something changes, so their spikes can simply be pauses.'**
+  String get framesChartHint;
+
+  /// No description provided for @framesTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Frame rate per app'**
+  String get framesTitle;
+
+  /// No description provided for @framesSpan.
+  ///
+  /// In en, this message translates to:
+  /// **'Last minute'**
+  String get framesSpan;
+
+  /// No description provided for @framesNow.
+  ///
+  /// In en, this message translates to:
+  /// **'Now'**
+  String get framesNow;
+
+  /// No description provided for @framesAverage.
+  ///
+  /// In en, this message translates to:
+  /// **'Average'**
+  String get framesAverage;
+
+  /// No description provided for @framesLow.
+  ///
+  /// In en, this message translates to:
+  /// **'1 % low'**
+  String get framesLow;
+
+  /// No description provided for @framesLongest.
+  ///
+  /// In en, this message translates to:
+  /// **'Longest frame'**
+  String get framesLongest;
+
+  /// No description provided for @framesSpanHint.
+  ///
+  /// In en, this message translates to:
+  /// **'Average, 1 % low and longest frame look back on the last minute, or as long as the app has been drawing.'**
+  String get framesSpanHint;
+
+  /// No description provided for @framesLowHint.
+  ///
+  /// In en, this message translates to:
+  /// **'The frame rate of the slowest hundredth of all frames. The further it lies below the average, the more it stutters.'**
+  String get framesLowHint;
+
+  /// No description provided for @framesFps.
+  ///
+  /// In en, this message translates to:
+  /// **'{value} fps'**
+  String framesFps(String value);
+
+  /// No description provided for @framesMs.
+  ///
+  /// In en, this message translates to:
+  /// **'{value} ms'**
+  String framesMs(String value);
+
+  /// No description provided for @framesTooltip.
+  ///
+  /// In en, this message translates to:
+  /// **'{longest} · {rate}'**
+  String framesTooltip(String longest, String rate);
+
+  /// No description provided for @framesNone.
+  ///
+  /// In en, this message translates to:
+  /// **'No app is drawing steadily right now. A game or a video appears here after a few seconds.'**
+  String get framesNone;
+
+  /// No description provided for @framesUnavailable.
+  ///
+  /// In en, this message translates to:
+  /// **'Frame rates need administrator rights: start GlassTask as administrator, or install the background service in the settings.'**
+  String get framesUnavailable;
+
+  /// No description provided for @capFrameRates.
+  ///
+  /// In en, this message translates to:
+  /// **'Frame rate and stutters per app'**
+  String get capFrameRates;
+
+  /// No description provided for @mcpToolFrameRates.
+  ///
+  /// In en, this message translates to:
+  /// **'Frame rates and stutters'**
+  String get mcpToolFrameRates;
+
+  /// No description provided for @mcpToolFrameRatesHint.
+  ///
+  /// In en, this message translates to:
+  /// **'Frames per second, 1 % low and longest frame of games, now or over the stored time'**
+  String get mcpToolFrameRatesHint;
 }
 
 class _AppLocalizationsDelegate

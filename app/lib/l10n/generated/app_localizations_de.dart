@@ -325,6 +325,33 @@ class AppLocalizationsDe extends AppLocalizations {
   String get columnGpu => 'GPU';
 
   @override
+  String get columnGpuMemory => 'GPU-Speicher';
+
+  @override
+  String get columnGpuShared => 'GPU gemeinsam';
+
+  @override
+  String get columnGpuMemoryHint =>
+      'Der Grafikspeicher des Programms. GPU-Speicher sitzt auf der Karte (VRAM); gemeinsam ist Arbeitsspeicher, den die GPU dafür nutzt und der deutlich langsamer ist – wächst er in einem Spiel, ist die Karte vermutlich voll.';
+
+  @override
+  String gpuMemorySplit(String dedicated, String shared) {
+    return 'Auf der Karte $dedicated · Gemeinsam $shared';
+  }
+
+  @override
+  String get gpuMemoryDedicated => 'GPU-Speicher (VRAM)';
+
+  @override
+  String get gpuMemoryShared => 'GPU-Speicher (gemeinsam)';
+
+  @override
+  String get gpuMemoryByApp => 'Grafikspeicher je App';
+
+  @override
+  String get gpuMemoryNone => 'Gerade nutzt keine App Grafikspeicher.';
+
+  @override
   String perSecond(String value) {
     return '$value/s';
   }
@@ -2290,6 +2317,31 @@ class AppLocalizationsDe extends AppLocalizations {
   }
 
   @override
+  String get columnThread => 'Stärkster Thread';
+
+  @override
+  String get busiestThread => 'Stärkster Thread';
+
+  @override
+  String busiestThreadValue(String percent) {
+    return '$percent eines Kerns';
+  }
+
+  @override
+  String busiestThreadFull(String percent) {
+    return '$percent eines Kerns – voll';
+  }
+
+  @override
+  String get busiestThreadHint =>
+      'Wie viel eines Kerns der am stärksten ausgelastete Thread des Prozesses in der letzten Sekunde genutzt hat. Mehr als einen Kern kann ein Thread nicht nutzen: Nahe 100 % bremst er das Programm aus, auch wenn die CPU-Auslastung insgesamt niedrig aussieht. Bei Spielen ist das oft so.';
+
+  @override
+  String threadFullMark(String percent) {
+    return 'Ein Thread füllt einen Kern ($percent) und bremst das Programm womöglich aus';
+  }
+
+  @override
   String coreUse(String n, String percent) {
     return 'Kern $n: $percent';
   }
@@ -4195,4 +4247,103 @@ class AppLocalizationsDe extends AppLocalizations {
   @override
   String get mcpToolAddNoteHint =>
       'Schreibt eine Notiz mit Uhrzeit in den Verlauf von GlassTask';
+
+  @override
+  String get gpuHotspot => 'Hotspot';
+
+  @override
+  String get gpuHotspotHint =>
+      'Die heißeste Stelle auf dem Grafikchip, meist 10–20 °C über seiner Temperatur. Wird es hier zu heiß, taktet die Karte herunter.';
+
+  @override
+  String get gpuClock => 'Takt';
+
+  @override
+  String get gpuClockHint =>
+      'So schnell läuft der Grafikchip in diesem Moment. Hat die Karte nichts zu tun, fällt er auf 0 MHz, auch zwischen zwei Bildern.';
+
+  @override
+  String get gpuMemoryClock => 'Speichertakt';
+
+  @override
+  String get gpuPower => 'Leistungsaufnahme';
+
+  @override
+  String get gpuPowerBoardHint =>
+      'Was die ganze Grafikkarte verbraucht, mit Speicher und Lüftern.';
+
+  @override
+  String get gpuPowerChipHint =>
+      'Was der Grafikchip verbraucht. Die ganze Karte braucht mehr, meldet das aber nicht.';
+
+  @override
+  String gpuNotAvailable(String list) {
+    return 'Bei dieser Karte nicht verfügbar: $list.';
+  }
+
+  @override
+  String get framesChartTitle => 'Längster Frame je App';
+
+  @override
+  String get framesChartHint =>
+      'Wie lange das längste einzelne Bild (Frame) jeder Sekunde gedauert hat. Ein gleichmäßig laufendes Spiel zeichnet eine flache Linie; jede Spitze ist ein Ruckler. 16,7 ms je Frame entsprechen 60 Bildern pro Sekunde. Browser und Videos zeichnen nur, wenn sich etwas ändert: Ihre Spitzen können einfach Pausen sein.';
+
+  @override
+  String get framesTitle => 'Bildrate je App';
+
+  @override
+  String get framesSpan => 'Letzte Minute';
+
+  @override
+  String get framesNow => 'Jetzt';
+
+  @override
+  String get framesAverage => 'Durchschnitt';
+
+  @override
+  String get framesLow => '1-%-Low';
+
+  @override
+  String get framesLongest => 'Längster Frame';
+
+  @override
+  String get framesSpanHint =>
+      'Durchschnitt, 1-%-Low und längster Frame gelten für die letzte Minute oder für die Zeit, seit die App zeichnet.';
+
+  @override
+  String get framesLowHint =>
+      'Die Bildrate des langsamsten Hundertstels aller Frames. Je weiter sie unter dem Durchschnitt liegt, desto stärker ruckelt es.';
+
+  @override
+  String framesFps(String value) {
+    return '$value fps';
+  }
+
+  @override
+  String framesMs(String value) {
+    return '$value ms';
+  }
+
+  @override
+  String framesTooltip(String longest, String rate) {
+    return '$longest · $rate';
+  }
+
+  @override
+  String get framesNone =>
+      'Gerade zeichnet keine App durchgehend. Ein Spiel oder Video erscheint hier nach einigen Sekunden.';
+
+  @override
+  String get framesUnavailable =>
+      'Bildraten brauchen Administratorrechte: Starte GlassTask als Administrator oder installiere den Hintergrunddienst in den Einstellungen.';
+
+  @override
+  String get capFrameRates => 'Bildrate und Ruckler je App';
+
+  @override
+  String get mcpToolFrameRates => 'Bildraten und Ruckler';
+
+  @override
+  String get mcpToolFrameRatesHint =>
+      'Bilder pro Sekunde, 1-%-Low und längster Frame von Spielen, jetzt oder über die gespeicherte Zeit';
 }

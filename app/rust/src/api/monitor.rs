@@ -4,11 +4,12 @@ use std::sync::atomic::{AtomicU32, Ordering};
 use std::time::{Duration, Instant};
 
 use tm_core::{
-    BatteryState, Collector, DriveSnapshot, GpuEngineKind, GpuSnapshot, NetworkSnapshot,
-    PagingSnapshot, ProcessSnapshot, SensorKind, SensorsSnapshot, SystemSnapshot,
+    BatteryState, Collector, DriveSnapshot, FramesSnapshot, GpuEngineKind, GpuSnapshot,
+    NetworkSnapshot, PagingSnapshot, ProcessSnapshot, SensorKind, SensorsSnapshot, SystemSnapshot,
 };
 
 use crate::frb_generated::StreamSink;
+use crate::sampling::SAMPLING;
 
 /// One sample of system-wide metrics, as sent to Dart.
 pub struct SystemSample {
@@ -43,6 +44,57 @@ pub struct SystemSample {
     /// pipes and devices too), not only the disk: Windows without
     /// administrator rights or the background service.
     pub process_disk_all_io: bool,
+    /// Frame rate and frame times of the programs that draw steadily, on
+    /// the same samples as the process list; `None` also where they can't
+    /// be measured (Windows without administrator rights or the background
+    /// service, other systems).
+    pub frames: Option<FramesSample>,
+}
+
+/// How fluently the programs that draw steadily (games, videos) draw.
+pub struct FramesSample {
+    /// The end of the time covered, a little before the sample's own time.
+    pub timestamp_ms: i64,
+    pub programs: Vec<ProgramFrames>,
+}
+
+/// One program's frame rate and frame times, as sent to Dart.
+pub struct ProgramFrames {
+    pub pid: u32,
+    pub name: String,
+    /// Frames per second since the previous reading.
+    pub fps: f32,
+    /// The longest frame since the previous reading, in milliseconds;
+    /// `None` if none ended.
+    pub longest_ms: Option<f32>,
+    /// Average, the slowest 1 % of the frames (as a rate) and the longest
+    /// frame over the last `span_s` seconds (up to a minute).
+    pub average_fps: f32,
+    pub low_1_percent_fps: f32,
+    pub span_longest_ms: f32,
+    pub span_s: f32,
+}
+
+impl From<FramesSnapshot> for FramesSample {
+    fn from(f: FramesSnapshot) -> Self {
+        Self {
+            timestamp_ms: to_i64(f.timestamp_ms),
+            programs: f
+                .programs
+                .into_iter()
+                .map(|p| ProgramFrames {
+                    pid: p.pid,
+                    name: p.name,
+                    fps: p.fps,
+                    longest_ms: p.longest_ms,
+                    average_fps: p.average_fps,
+                    low_1_percent_fps: p.low_1_percent_fps,
+                    span_longest_ms: p.span_longest_ms,
+                    span_s: p.span_s,
+                })
+                .collect(),
+        }
+    }
 }
 
 /// Where a temperature is measured.
@@ -210,6 +262,15 @@ pub struct GpuSample {
     pub dedicated_total_bytes: Option<i64>,
     pub shared_used_bytes: Option<i64>,
     pub shared_total_bytes: Option<i64>,
+    /// The hottest spot on the chip, in °C. The usual temperature and the
+    /// fan are among the sensors.
+    pub hotspot_celsius: Option<f32>,
+    pub clock_mhz: Option<u32>,
+    pub memory_clock_mhz: Option<u32>,
+    /// Power draw in watts: the whole card's where [`Self::power_of_board`],
+    /// else the GPU chip's alone.
+    pub power_watts: Option<f32>,
+    pub power_of_board: bool,
 }
 
 impl From<GpuSnapshot> for GpuSample {
@@ -238,6 +299,11 @@ impl From<GpuSnapshot> for GpuSample {
             dedicated_total_bytes: g.dedicated_total.map(to_i64),
             shared_used_bytes: g.shared_used.map(to_i64),
             shared_total_bytes: g.shared_total.map(to_i64),
+            hotspot_celsius: g.telemetry.hotspot_celsius,
+            clock_mhz: g.telemetry.clock_mhz,
+            memory_clock_mhz: g.telemetry.memory_clock_mhz,
+            power_watts: g.telemetry.watts(),
+            power_of_board: g.telemetry.board_watts.is_some(),
         }
     }
 }
@@ -328,6 +394,15 @@ pub struct ProcessSample {
     /// (Windows without administrator rights or the background service).
     pub net_received_bytes_per_sec: Option<i64>,
     pub net_sent_bytes_per_sec: Option<i64>,
+    /// Graphics memory in bytes: on the card ("dedicated", VRAM) and in main
+    /// memory used by the GPU ("shared"). `None` where unknown.
+    pub gpu_dedicated_bytes: Option<i64>,
+    pub gpu_shared_bytes: Option<i64>,
+    /// Load of the busiest thread, percent of **one** logical processor,
+    /// 0–100: near 100, that thread holds the program back even where
+    /// `cpu_percent` is low. `None` where unknown (macOS; on Linux also
+    /// for processes that use next to no CPU).
+    pub busiest_thread_percent: Option<f32>,
 }
 
 impl From<ProcessSnapshot> for ProcessSample {
@@ -346,6 +421,9 @@ impl From<ProcessSnapshot> for ProcessSample {
             swap_bytes: p.swap_bytes.map(to_i64),
             net_received_bytes_per_sec: p.net_received_bytes_per_sec.map(to_i64),
             net_sent_bytes_per_sec: p.net_sent_bytes_per_sec.map(to_i64),
+            gpu_dedicated_bytes: p.gpu_dedicated_bytes.map(to_i64),
+            gpu_shared_bytes: p.gpu_shared_bytes.map(to_i64),
+            busiest_thread_percent: p.busiest_thread_percent,
         }
     }
 }
@@ -376,6 +454,7 @@ impl From<SystemSnapshot> for SystemSample {
                 .map(|list| list.into_iter().map(Into::into).collect()),
             sensors: s.sensors.map(Into::into),
             process_disk_all_io: s.process_disk_all_io,
+            frames: s.frames.map(Into::into),
         }
     }
 }
@@ -424,7 +503,7 @@ pub fn watch_system(sink: StreamSink<SystemSample>) -> anyhow::Result<()> {
     // Without administrator rights, the background service counts the
     // traffic per process while it runs.
     collector.use_service_network(Some(tm_core::agent::data_dir()));
-    std::thread::Builder::new()
+    let thread = std::thread::Builder::new()
         .name("tm-collector".into())
         .spawn(move || {
             // On time even under full load; slow work stays off this thread.
@@ -433,10 +512,11 @@ pub fn watch_system(sink: StreamSink<SystemSample>) -> anyhow::Result<()> {
             loop {
                 next += Duration::from_millis(sample_interval_ms().into());
                 let now = Instant::now();
-                if next > now {
-                    std::thread::sleep(next - now);
-                } else {
+                if next <= now {
                     next = now; // We fell behind (e.g. system suspend): don't burst.
+                }
+                if !SAMPLING.sleep_until(next) {
+                    break; // The app is closing.
                 }
                 let snapshot = collector.sample();
                 super::history::record_sample(&snapshot);
@@ -445,5 +525,6 @@ pub fn watch_system(sink: StreamSink<SystemSample>) -> anyhow::Result<()> {
                 }
             }
         })?;
+    SAMPLING.add(thread);
     Ok(())
 }

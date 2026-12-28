@@ -947,6 +947,9 @@ mod tests {
             swap_bytes: None,
             net_received_bytes_per_sec: None,
             net_sent_bytes_per_sec: None,
+            gpu_dedicated_bytes: None,
+            gpu_shared_bytes: None,
+            busiest_thread_percent: None,
         }
     }
 
@@ -970,6 +973,7 @@ mod tests {
             networks: None,
             gpus: None,
             sensors: None,
+            frames: None,
             process_disk_all_io: false,
         }
     }

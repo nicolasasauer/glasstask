@@ -21,16 +21,23 @@ enum ProcessMetric {
   netSent,
 
   /// Bytes read from the drives per second: the reading part of [disk].
-  /// Kept last, with [diskWrite], as neither is stacked per app.
+  /// From here on, metrics are not stacked per app.
   diskRead,
 
   /// Bytes written to the drives per second: the writing part of [disk].
   diskWrite,
+
+  /// Graphics memory on the card (VRAM), in bytes.
+  gpuDedicated,
+
+  /// Main memory the GPU uses, in bytes.
+  gpuShared,
 }
 
 /// The metrics stacked per app ([ProcessHistory.appStack]): every one
-/// before [ProcessMetric.diskRead]. Disk read and write are only drawn as
-/// lines (the comparison), so they cost the stacks no memory.
+/// before [ProcessMetric.diskRead]. Disk read and write and graphics memory
+/// are only drawn as lines (the comparison), so they cost the stacks no
+/// memory.
 const stackedProcessMetrics = ProcessMetric.diskRead;
 
 /// A process and its value of one [ProcessMetric] at a point in time.
@@ -100,7 +107,7 @@ typedef ProcessLoad = ({
 typedef ProcessDisk = ({int pid, String name, int read, int write});
 
 /// One stored process list, packed into typed arrays to keep a long history
-/// small (roughly 45 bytes per process instead of a full object).
+/// small (roughly 70 bytes per process instead of a full object).
 class _Frame {
   _Frame(this.timestampMs, List<ProcessSample> list)
     : pids = Int32List.fromList([for (final p in list) p.pid]),
@@ -120,6 +127,14 @@ class _Frame {
       netSent = Int64List.fromList([
         for (final p in list) p.netSentBytesPerSec ?? 0,
       ]),
+      // Single precision is exact to well below a megabyte here.
+      gpuDedicated = Float32List.fromList([
+        for (final p in list) (p.gpuDedicatedBytes ?? 0).toDouble(),
+      ]),
+      gpuShared = Float32List.fromList([
+        for (final p in list) (p.gpuSharedBytes ?? 0).toDouble(),
+      ]),
+      gpuMemoryKnown = list.any((p) => p.gpuDedicatedBytes != null),
       netKnown = list.any((p) => p.netReceivedBytesPerSec != null);
 
   final int timestampMs;
@@ -132,6 +147,11 @@ class _Frame {
   final Float32List gpu;
   final Int64List netReceived;
   final Int64List netSent;
+  final Float32List gpuDedicated;
+  final Float32List gpuShared;
+
+  /// Whether the list has the graphics memory of (some of) its processes.
+  final bool gpuMemoryKnown;
 
   /// Whether the list has the traffic of (some of) its processes.
   final bool netKnown;
@@ -146,6 +166,8 @@ class _Frame {
     ProcessMetric.netSent => netSent[i].toDouble(),
     ProcessMetric.diskRead => diskRead[i].toDouble(),
     ProcessMetric.diskWrite => diskWrite[i].toDouble(),
+    ProcessMetric.gpuDedicated => gpuDedicated[i],
+    ProcessMetric.gpuShared => gpuShared[i],
   };
 
   int get totalDisk =>
@@ -323,8 +345,8 @@ class ProcessHistory {
   /// [metric] per app (processes added up by program name) in the lists
   /// from [fromMs] to [toMs], the busiest apps on their own and the rest as
   /// "Other"; see [LiveAppStacks.stack] for [previous] and the caching.
-  /// Not for [ProcessMetric.diskRead] and [ProcessMetric.diskWrite], which
-  /// aren't stacked ([stackedProcessMetrics]).
+  /// Not for the metrics from [ProcessMetric.diskRead] on, which aren't
+  /// stacked ([stackedProcessMetrics]).
   AppStack appStack(
     ProcessMetric metric,
     int fromMs,
@@ -352,6 +374,9 @@ class ProcessHistory {
   /// Whether the newest list knows the network traffic of its processes
   /// (Windows: only with administrator rights or the background service).
   bool get knowsNetwork => _frames.isNotEmpty && _frames.last.netKnown;
+
+  /// Whether the newest list knows the graphics memory of its processes.
+  bool get knowsGpuMemory => _frames.isNotEmpty && _frames.last.gpuMemoryKnown;
 
   /// The disk rate of all processes in the list that covers [timestampMs],
   /// with the interval it is an average over: from the list before it (or

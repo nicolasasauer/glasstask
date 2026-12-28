@@ -9,7 +9,7 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use serde_json::{json, Map, Value};
 use tm_core::actions::ProcessRef;
-use tm_core::history_store::{HistoryStore, StoredEvent};
+use tm_core::history_store::{DeviceKind, DeviceSeries, HistoryStore, StoredEvent};
 use tm_core::mcp::McpSettings;
 use tm_core::{Collector, SystemSnapshot};
 
@@ -63,6 +63,13 @@ impl Sampler {
             std::thread::sleep(Duration::from_millis(700));
         }
         self.sample().cloned()
+    }
+
+    /// The threads of process `pid` in the last reading, the busiest first.
+    fn threads_of(&self, pid: u32) -> Vec<tm_core::ThreadLoad> {
+        self.collector
+            .as_ref()
+            .map_or_else(Vec::new, |c| c.threads_of(pid))
     }
 
     /// A reading right now, since the last one.
@@ -184,27 +191,39 @@ pub fn definitions() -> Vec<Value> {
             "system_overview",
             "System overview",
             "What the computer is doing right now: CPU (total and per core), memory and swap, \
-             paging, each drive's activity, network traffic per adapter, GPU usage and video memory, \
-             the number of processes and the five busiest (this app's own marked self). \
+             paging, each drive's activity, network traffic per adapter, the number of processes and the \
+             five busiest (this app's own marked self). Per graphics card: usage, video \
+             memory, temperature, hotspot temperature, clocks, power draw (chip_power_watts: \
+             the GPU chip; board_power_watts: the whole card) and fan. What a card or its \
+             driver doesn't report is null and listed in not_available; it is never 0 (a \
+             fan of 0 stands still; the clock is momentary and drops to 0 while the card \
+             has nothing to do, even between frames, so use the averages in history). \
              A virtual adapter's traffic (WSL, a VPN) also passes a physical one or stays on \
              the computer: don't add it to the total. \
-             cpu.unattributed_percent is the CPU no process explains.",
+             cpu.unattributed_percent is the CPU no process explains. cpu.busiest_core_percent \
+             is the fullest core; see list_processes for busiest_thread_percent.",
             none.clone(),
         ),
         (
             "list_processes",
             "List processes",
-            "The running processes with CPU (share of the whole machine, 0–100), memory, disk \
-             and GPU use, sorted by what is asked. Optionally filtered by name or grouped by \
+            "The running processes with CPU (share of the whole machine, 0–100), memory, disk, \
+             GPU and video memory use, sorted by what is asked. Optionally filtered by name or grouped by \
              program (one entry for all browser processes, for example). \
              cpu_unattributed_percent is the CPU no listed process explains (the kernel, \
-             processes that came and went between readings). This app's own processes are \
+             processes that came and went between readings). busiest_thread_percent is the \
+             load of the process's busiest single thread in percent of one core: near 100, \
+             that thread limits the program (often a game) even though cpu_percent is low; \
+             missing where unknown or next to idle. This app's own processes are \
              marked self. GPU use is a process's busiest engine (3D, compute, copy, video). \
+             video_memory_mib is its memory on the graphics card, shared_video_memory_mib the \
+             main memory the GPU uses for it (much slower; it grows when the card is full); \
+             both are missing where the system doesn't report them. \
              On Windows, not_in_ram_mib is private memory outside RAM – paged out, compressed \
              or reserved but never touched – an upper bound, not page-file use; on Linux, \
              swapped_mib is the memory in swap.",
             json!({"type": "object", "properties": {
-                "sort_by": {"type": "string", "enum": ["cpu", "memory", "disk", "gpu"], "default": "cpu"},
+                "sort_by": {"type": "string", "enum": ["cpu", "busiest_thread", "memory", "disk", "gpu", "gpu_memory"], "default": "cpu"},
                 "name": {"type": "string", "description": "Only processes whose name contains this (any case)."},
                 "group_by_program": {"type": "boolean", "default": false},
                 "limit": limit(15, 200),
@@ -214,8 +233,9 @@ pub fn definitions() -> Vec<Value> {
             "process_details",
             "Process details",
             "Everything known about one process: program file, command line, working folder, \
-             user, start time, state, threads, and who published and signed the program \
-             (Windows). Command lines can contain private data such as file names.",
+             user, start time, state, threads, the busiest threads by name (percent of one \
+             core each, so a thread near 100 limits the program), and who published and \
+             signed the program (Windows). Command lines can contain private data such as file names.",
             json!({"type": "object", "required": ["pid"], "properties": {
                 "pid": {"type": "integer", "minimum": 0},
             }}),
@@ -237,7 +257,13 @@ pub fn definitions() -> Vec<Value> {
             "System history",
             "CPU, memory, swap, disk, network and GPU over the last minutes, hours or days, \
              from the local history (average and maximum per interval, so short spikes stay \
-             visible). Use it to find out when the computer was busy.",
+             visible). busiest_thread is the fullest single thread of any program in the \
+             interval, in percent of one core (its average over a minute for older data): \
+             near 100, that program was limited by one thread. graphics_cards has each \
+             card's temperature, hotspot, clock, power draw (the whole card's where \
+             reported, else the chip's) and fan per interval; a value a card has no history \
+             of is listed in its not_available, never given as 0. Use it to find out when \
+             the computer was busy, or how a game used it.",
             json!({"type": "object", "properties": {
                 "minutes": minutes(60, "to look"),
                 "points": limit(30, 240),
@@ -251,8 +277,27 @@ pub fn definitions() -> Vec<Value> {
             json!({"type": "object", "required": ["minutes_ago"], "properties": {
                 "minutes_ago": {"type": "number", "minimum": 0,
                                 "description": "How many minutes ago the moment was."},
-                "sort_by": {"type": "string", "enum": ["cpu", "memory", "disk", "gpu", "network"], "default": "cpu"},
+                "sort_by": {"type": "string", "enum": ["cpu", "busiest_thread", "memory", "disk", "gpu", "gpu_memory", "network"], "default": "cpu"},
                 "limit": limit(10, 100),
+            }}),
+        ),
+        (
+            "frame_rates",
+            "Frame rates and stutters",
+            "How fluently games and other programs that draw steadily run (Windows): frames \
+             per second, the 1 % low (the rate of the slowest hundredth of the frames) and \
+             the longest frame in milliseconds – a long frame or a low far below the average \
+             is a stutter the average hides. Without minutes: now, over the last minute. \
+             With minutes: each program over that time from the local history, interval by \
+             interval, so stutters can be matched with history, events and processes_at. A \
+             program appears after a few seconds of steady drawing. Browsers and videos \
+             draw only when something changes: their long frames can be pauses. Needs \
+             administrator rights or the app's background service.",
+            json!({"type": "object", "properties": {
+                "name": {"type": "string", "description": "Only programs whose name contains this (any case)."},
+                "minutes": {"type": "number", "minimum": 1,
+                            "description": "Look back this many minutes in the history instead of at now."},
+                "points": limit(30, 240),
             }}),
         ),
         (
@@ -457,6 +502,7 @@ pub fn call(
         "network_connections" => network_connections(args, ctx),
         "history" => history(args, ctx, settings),
         "processes_at" => processes_at(args, ctx, settings),
+        "frame_rates" => frame_rates(args, ctx, settings),
         "events" => events(args, ctx, settings),
         "file_users" => file_users(args),
         "startup_programs" => Ok(startup_programs()),
@@ -481,6 +527,7 @@ fn system_overview(ctx: &mut Context) -> Result<Value, String> {
         "cpu": {
             "percent": r1(s.cpu.total),
             "logical_cores": s.cpu.per_core.len(),
+            "busiest_core_percent": s.cpu.per_core.iter().copied().reduce(f32::max).map(r0),
             "per_core_percent": s.cpu.per_core.iter().map(|&c| r0(c)).collect::<Vec<_>>(),
         },
         "memory": {
@@ -496,6 +543,7 @@ fn system_overview(ctx: &mut Context) -> Result<Value, String> {
             m.insert("pid".into(), json!(p.pid));
             m.insert("name".into(), json!(p.name));
             m.insert("cpu_percent".into(), json!(r1(p.cpu_percent)));
+            put(&mut m, THREAD, p.busiest_thread_percent.map(r0));
             m.insert("memory_mib".into(), json!(mib(p.memory_bytes)));
             mark_own(&mut m, &p.name);
             Value::Object(m)
@@ -564,12 +612,155 @@ fn system_overview(ctx: &mut Context) -> Result<Value, String> {
                     put(&mut m, "usage_percent", g.usage().map(r1));
                     put(&mut m, "video_memory_used_mib", g.dedicated_used.map(mib));
                     put(&mut m, "video_memory_total_mib", g.dedicated_total.map(mib));
+                    gpu_telemetry(&mut m, &g.telemetry);
                     Value::Object(m)
                 })
                 .collect(),
         );
     }
     Ok(out)
+}
+
+/// Every value of a graphics card's telemetry; what it doesn't report is
+/// null and named in `not_available`, so it can't be taken for a zero.
+fn gpu_telemetry(m: &mut Map<String, Value>, t: &tm_core::GpuTelemetry) {
+    let values: [(&str, Value); 7] = [
+        ("temperature_celsius", json!(t.celsius.map(r1))),
+        ("hotspot_celsius", json!(t.hotspot_celsius.map(r1))),
+        ("clock_mhz", json!(t.clock_mhz)),
+        ("memory_clock_mhz", json!(t.memory_clock_mhz)),
+        ("chip_power_watts", json!(t.chip_watts.map(r1))),
+        ("board_power_watts", json!(t.board_watts.map(r1))),
+        ("fan_rpm", json!(t.fan_rpm)),
+    ];
+    let missing: Vec<&str> = values
+        .iter()
+        .filter(|(_, v)| v.is_null())
+        .map(|(k, _)| *k)
+        .collect();
+    if !missing.is_empty() {
+        m.insert("not_available".into(), json!(missing));
+    }
+    for (key, value) in values {
+        m.insert(key.into(), value);
+    }
+}
+
+/// Each graphics card's stored temperature, hotspot, clock, power draw and
+/// fan, in the intervals of [`history`].
+fn gpu_history(devices: &[DeviceSeries], from: u64, span: u64) -> Vec<Value> {
+    // The cards by id, from the lines that carry it.
+    let mut cards: Vec<(&str, &str)> = Vec::new();
+    for d in devices {
+        let id = match d.kind {
+            DeviceKind::GpuEngine => d.device.split('\0').next().unwrap_or_default(),
+            DeviceKind::GpuHotspot | DeviceKind::GpuClock | DeviceKind::GpuPower => &d.device,
+            _ => continue,
+        };
+        if !cards.iter().any(|(known, _)| *known == id) {
+            cards.push((id, d.label.as_deref().unwrap_or(id)));
+        }
+    }
+    // Temperatures and fans are stored per sensor chip: `gpu@<name>` on
+    // Windows (a second card of that name `gpu@<name> #2`), a chip ending
+    // in the card's id or just the driver's name on Linux.
+    let gpu_chips: Vec<&str> = devices
+        .iter()
+        .filter(|d| d.kind == DeviceKind::Temperature)
+        .filter_map(|d| d.device.strip_prefix("gpu\0"))
+        .collect();
+    let single = cards.len() == 1 && gpu_chips.len() == 1;
+    cards
+        .iter()
+        .enumerate()
+        .map(|(i, &(id, name))| {
+            let twin = cards[..i].iter().filter(|(_, n)| *n == name).count();
+            let by_name = match twin {
+                0 => format!("gpu@{name}"),
+                n => format!("gpu@{name} #{}", n + 1),
+            };
+            let chip = gpu_chips
+                .iter()
+                .copied()
+                .find(|c| single || *c == by_name || c.ends_with(&format!("@{id}")));
+            let of_chip = |d: &DeviceSeries| match d.kind {
+                DeviceKind::Temperature => d.device.strip_prefix("gpu\0") == chip,
+                DeviceKind::Fan => d.device.rsplit_once(':').map(|(c, _)| c) == chip,
+                _ => false,
+            };
+            let mut points: std::collections::BTreeMap<u64, Map<String, Value>> =
+                Default::default();
+            let mut missing = Vec::new();
+            for (kind, key, unit) in [
+                (DeviceKind::Temperature, "temperature", "celsius"),
+                (DeviceKind::GpuHotspot, "hotspot", "celsius"),
+                (DeviceKind::GpuClock, "clock", "mhz"),
+                (DeviceKind::GpuPower, "power", "watts"),
+                (DeviceKind::Fan, "fan", "rpm"),
+            ] {
+                let line = devices
+                    .iter()
+                    .find(|d| d.kind == kind && (d.device == id || (chip.is_some() && of_chip(d))));
+                let Some(line) = line else {
+                    missing.push(key);
+                    continue;
+                };
+                for p in &line.points {
+                    let (start, _) = interval_of(p.timestamp_ms, from, span);
+                    let m = points.entry(start).or_default();
+                    m.insert(format!("{key}_avg_{unit}"), json!(r1(p.avg)));
+                    m.insert(format!("{key}_max_{unit}"), json!(r1(p.max)));
+                }
+            }
+            let mut m = Map::new();
+            m.insert("name".into(), json!(name));
+            if !missing.is_empty() {
+                m.insert("not_available".into(), json!(missing));
+            }
+            m.insert(
+                "points".into(),
+                points
+                    .into_iter()
+                    .map(|(start, values)| {
+                        let mut m = Map::new();
+                        m.insert("time".into(), json!(iso(start)));
+                        m.extend(values);
+                        Value::Object(m)
+                    })
+                    .collect(),
+            );
+            Value::Object(m)
+        })
+        .collect()
+}
+
+/// Graphics memory of a process or program in bytes, on the card and in
+/// main memory; `None` where the system doesn't report it.
+#[derive(Clone, Copy, Default)]
+struct VideoMemory(Option<u64>, Option<u64>);
+
+impl VideoMemory {
+    fn of(p: &tm_core::ProcessSnapshot) -> Self {
+        Self(p.gpu_dedicated_bytes, p.gpu_shared_bytes)
+    }
+
+    fn total(self) -> u64 {
+        self.0.unwrap_or(0) + self.1.unwrap_or(0)
+    }
+
+    /// Adds `other`; what neither knows stays unknown.
+    fn add(&mut self, other: Self) {
+        let sum = |a: Option<u64>, b: Option<u64>| match (a, b) {
+            (None, None) => None,
+            _ => Some(a.unwrap_or(0) + b.unwrap_or(0)),
+        };
+        *self = Self(sum(self.0, other.0), sum(self.1, other.1));
+    }
+
+    fn put(self, m: &mut Map<String, Value>) {
+        put(m, "video_memory_mib", self.0.map(mib));
+        put(m, "shared_video_memory_mib", self.1.map(mib));
+    }
 }
 
 fn list_processes(args: &Value, ctx: &mut Context) -> Result<Value, String> {
@@ -588,7 +779,15 @@ fn list_processes(args: &Value, ctx: &mut Context) -> Result<Value, String> {
         })
         .collect();
 
-    let key = |cpu: f32, mem: u64, disk: u64, gpu: Option<f32>| match sort {
+    let key = |cpu: f32,
+               thread: Option<f32>,
+               mem: u64,
+               disk: u64,
+               gpu: Option<f32>,
+               vram: VideoMemory| match sort {
+        // Unknown (next to idle) last.
+        "busiest_thread" => f64::from(thread.unwrap_or(-1.0)),
+        "gpu_memory" => vram.total() as f64,
         "memory" => mem as f64,
         "disk" => disk as f64,
         "gpu" => f64::from(gpu.unwrap_or(0.0)),
@@ -603,9 +802,11 @@ fn list_processes(args: &Value, ctx: &mut Context) -> Result<Value, String> {
             name: String,
             pids: Vec<u32>,
             cpu: f32,
+            thread: Option<f32>,
             mem: u64,
             disk: u64,
             gpu: Option<f32>,
+            vram: VideoMemory,
         }
         let mut groups: HashMap<String, Group> = HashMap::new();
         for p in &list {
@@ -613,21 +814,29 @@ fn list_processes(args: &Value, ctx: &mut Context) -> Result<Value, String> {
                 name: p.name.clone(),
                 pids: Vec::new(),
                 cpu: 0.0,
+                thread: None,
                 mem: 0,
                 disk: 0,
                 gpu: None,
+                vram: VideoMemory::default(),
             });
             g.pids.push(p.pid);
             g.cpu += p.cpu_percent;
+            // Threads don't add up: the fullest of all its processes.
+            if let Some(v) = p.busiest_thread_percent {
+                g.thread = Some(g.thread.unwrap_or(0.0).max(v));
+            }
             g.mem += p.memory_bytes;
             g.disk += p.disk_read_bytes_per_sec + p.disk_write_bytes_per_sec;
             if let Some(v) = p.gpu_percent {
                 g.gpu = Some(g.gpu.unwrap_or(0.0) + v);
             }
+            g.vram.add(VideoMemory::of(p));
         }
         let mut groups: Vec<Group> = groups.into_values().collect();
         groups.sort_by(|a, b| {
-            key(b.cpu, b.mem, b.disk, b.gpu).total_cmp(&key(a.cpu, a.mem, a.disk, a.gpu))
+            key(b.cpu, b.thread, b.mem, b.disk, b.gpu, b.vram)
+                .total_cmp(&key(a.cpu, a.thread, a.mem, a.disk, a.gpu, a.vram))
         });
         let total = groups.len();
         return Ok(json!({
@@ -639,9 +848,11 @@ fn list_processes(args: &Value, ctx: &mut Context) -> Result<Value, String> {
                 m.insert("processes".into(), json!(g.pids.len()));
                 m.insert("pids".into(), json!(g.pids.iter().take(20).collect::<Vec<_>>()));
                 m.insert("cpu_percent".into(), json!(r1(g.cpu)));
+                put(&mut m, THREAD, g.thread.map(r0));
                 m.insert("memory_mib".into(), json!(mib(g.mem)));
                 m.insert("disk_kib_per_s".into(), json!(kib(g.disk)));
                 put(&mut m, "gpu_percent", g.gpu.map(r1));
+                g.vram.put(&mut m);
                 mark_own(&mut m, &g.name);
                 Value::Object(m)
             }).collect::<Vec<_>>(),
@@ -652,15 +863,19 @@ fn list_processes(args: &Value, ctx: &mut Context) -> Result<Value, String> {
     list.sort_by(|a, b| {
         key(
             b.cpu_percent,
+            b.busiest_thread_percent,
             b.memory_bytes,
             b.disk_read_bytes_per_sec + b.disk_write_bytes_per_sec,
             b.gpu_percent,
+            VideoMemory::of(b),
         )
         .total_cmp(&key(
             a.cpu_percent,
+            a.busiest_thread_percent,
             a.memory_bytes,
             a.disk_read_bytes_per_sec + a.disk_write_bytes_per_sec,
             a.gpu_percent,
+            VideoMemory::of(a),
         ))
     });
     let total = list.len();
@@ -672,10 +887,12 @@ fn list_processes(args: &Value, ctx: &mut Context) -> Result<Value, String> {
             m.insert("pid".into(), json!(p.pid));
             m.insert("name".into(), json!(p.name));
             m.insert("cpu_percent".into(), json!(r1(p.cpu_percent)));
+            put(&mut m, THREAD, p.busiest_thread_percent.map(r0));
             m.insert("memory_mib".into(), json!(mib(p.memory_bytes)));
             m.insert("disk_read_kib_per_s".into(), json!(kib(p.disk_read_bytes_per_sec)));
             m.insert("disk_write_kib_per_s".into(), json!(kib(p.disk_write_bytes_per_sec)));
             put(&mut m, "gpu_percent", p.gpu_percent.map(r1));
+            VideoMemory::of(p).put(&mut m);
             put(&mut m, NOT_IN_RAM, p.swap_bytes.map(mib));
             put(&mut m, "network_received_kib_per_s", p.net_received_bytes_per_sec.map(kib));
             put(&mut m, "network_sent_kib_per_s", p.net_sent_bytes_per_sec.map(kib));
@@ -731,6 +948,27 @@ fn process_details(args: &Value, ctx: &mut Context) -> Result<Value, String> {
     put(&mut m, "threads", d.threads);
     put(&mut m, "handles", d.handles);
     m.insert("cpu_percent".into(), json!(r1(p.cpu_percent)));
+    put(&mut m, THREAD, p.busiest_thread_percent.map(r0));
+    let threads: Vec<Value> = lock(&ctx.sampler)
+        .threads_of(pid)
+        .into_iter()
+        .filter(|t| t.percent >= 1.0)
+        .take(5)
+        .map(|t| {
+            let mut m = Map::new();
+            m.insert("thread_id".into(), json!(t.thread_id));
+            put(
+                &mut m,
+                "name",
+                tm_core::thread_load::thread_name(pid, t.thread_id),
+            );
+            m.insert("percent_of_one_core".into(), json!(r0(t.percent)));
+            Value::Object(m)
+        })
+        .collect();
+    if !threads.is_empty() {
+        m.insert("busiest_threads".into(), json!(threads));
+    }
     m.insert("memory_mib".into(), json!(mib(p.memory_bytes)));
     let f = d.file;
     let mut file = Map::new();
@@ -812,7 +1050,18 @@ fn history(args: &Value, ctx: &Context, settings: &McpSettings) -> Result<Value,
             continue;
         }
         let span = ((to - from) / u64::from(points.max(1))).max(1);
-        return Ok(json!({
+        // By interval: the fullest single thread in it.
+        let threads: HashMap<u64, _> = store
+            .busiest_threads(from, to, points)
+            .map_err(|e| e.to_string())?
+            .into_iter()
+            .map(|t| (interval_of(t.timestamp_ms, from, span).0, t))
+            .collect();
+        let devices = store
+            .device_points(from, to, points)
+            .map_err(|e| e.to_string())?;
+        let graphics_cards = gpu_history(&devices, from, span);
+        let mut out = json!({
             "source": source,
             "from": iso(from),
             "to": iso(to),
@@ -828,6 +1077,9 @@ fn history(args: &Value, ctx: &Context, settings: &McpSettings) -> Result<Value,
                 }
                 m.insert("cpu_avg_percent".into(), json!(r1(p.cpu_avg)));
                 m.insert("cpu_max_percent".into(), json!(r1(p.cpu_max)));
+                put(&mut m, "busiest_thread", threads.get(&start).map(|t| json!({
+                    "percent_of_one_core": r0(t.percent), "process": t.name, "pid": t.pid,
+                })));
                 m.insert("memory_used_avg_mib".into(), json!(mib(p.memory_used_avg)));
                 m.insert("memory_used_max_mib".into(), json!(mib(p.memory_used_max)));
                 m.insert("memory_total_mib".into(), json!(mib(p.memory_total)));
@@ -839,7 +1091,11 @@ fn history(args: &Value, ctx: &Context, settings: &McpSettings) -> Result<Value,
                 put(&mut m, "gpu_max_percent", p.gpu_max.map(r1));
                 Value::Object(m)
             }).collect::<Vec<_>>(),
-        }));
+        });
+        if !graphics_cards.is_empty() {
+            out["graphics_cards"] = json!(graphics_cards);
+        }
+        return Ok(out);
     }
     Err(format!(
         "The history has nothing for the last {minutes} minutes{}.",
@@ -868,9 +1124,11 @@ fn processes_at(args: &Value, ctx: &Context, settings: &McpSettings) -> Result<V
             continue;
         }
         let key = |p: &tm_core::history_store::StoredProcess| match sort {
+            "busiest_thread" => f64::from(p.thread.unwrap_or(-1.0)),
             "memory" => p.memory as f64,
             "disk" => p.disk as f64,
             "gpu" => f64::from(p.gpu.unwrap_or(0.0)),
+            "gpu_memory" => VideoMemory(p.gpu_dedicated, p.gpu_shared).total() as f64,
             "network" => (p.net_rx.unwrap_or(0) + p.net_tx.unwrap_or(0)) as f64,
             _ => f64::from(p.cpu),
         };
@@ -883,9 +1141,11 @@ fn processes_at(args: &Value, ctx: &Context, settings: &McpSettings) -> Result<V
                 m.insert("pid".into(), json!(p.pid));
                 m.insert("name".into(), json!(p.name));
                 m.insert("cpu_percent".into(), json!(r1(p.cpu)));
+                put(&mut m, THREAD, p.thread.map(r0));
                 m.insert("memory_mib".into(), json!(mib(p.memory)));
                 m.insert("disk_kib_per_s".into(), json!(kib(p.disk)));
                 put(&mut m, "gpu_percent", p.gpu.map(r1));
+                VideoMemory(p.gpu_dedicated, p.gpu_shared).put(&mut m);
                 put(&mut m, NOT_IN_RAM, p.swap.map(mib));
                 put(&mut m, "network_received_kib_per_s", p.net_rx.map(kib));
                 put(&mut m, "network_sent_kib_per_s", p.net_tx.map(kib));
@@ -898,6 +1158,130 @@ fn processes_at(args: &Value, ctx: &Context, settings: &McpSettings) -> Result<V
         "The history has no processes around {}{}.",
         iso(at),
         oldest_note(&stores)
+    ))
+}
+
+fn frame_rates(args: &Value, ctx: &mut Context, settings: &McpSettings) -> Result<Value, String> {
+    let filter = str_arg(args, "name").map(str::to_lowercase);
+    let wanted = |name: &str| {
+        !is_own(name)
+            && filter
+                .as_ref()
+                .is_none_or(|f| name.to_lowercase().contains(f))
+    };
+    if args.get("minutes").and_then(Value::as_f64).is_some() {
+        return frame_history(args, ctx, settings, &wanted);
+    }
+    let Some(frames) = ctx.snapshot()?.frames else {
+        return Err(if cfg!(windows) {
+            "Frame rates are not available: Windows shares them only with administrator \
+             rights. Install or start the background service in the app's settings (an \
+             older one needs to be updated), or run the app as administrator."
+        } else {
+            "Frame rates are not available on this system yet (Windows only)."
+        }
+        .into());
+    };
+    let programs: Vec<Value> = frames
+        .programs
+        .iter()
+        .filter(|p| wanted(&p.name))
+        .map(|p| {
+            let mut m = Map::new();
+            m.insert("pid".into(), json!(p.pid));
+            m.insert("name".into(), json!(p.name));
+            m.insert("fps_now".into(), json!(r1(p.fps)));
+            m.insert("fps_avg".into(), json!(r1(p.average_fps)));
+            m.insert("fps_1_percent_low".into(), json!(r1(p.low_1_percent_fps)));
+            m.insert("longest_frame_ms".into(), json!(r1(p.span_longest_ms)));
+            m.insert("over_seconds".into(), json!(r0(p.span_s)));
+            Value::Object(m)
+        })
+        .collect();
+    let mut out = json!({"time": iso(frames.timestamp_ms), "programs": programs});
+    if programs.is_empty() {
+        out["note"] = json!(
+            "No such program draws steadily right now. One appears after a few seconds \
+             of steady drawing. The first call only starts the measurement: ask again \
+             after 15 seconds before concluding that nothing draws. Use minutes to look back."
+        );
+    }
+    Ok(out)
+}
+
+/// Each program's frame rate and longest frames over the last `minutes`.
+fn frame_history(
+    args: &Value,
+    ctx: &Context,
+    settings: &McpSettings,
+    wanted: &dyn Fn(&str) -> bool,
+) -> Result<Value, String> {
+    use tm_core::history_store::{DeviceKind, DevicePoint};
+    let minutes = num_arg(args, "minutes", 60.0).clamp(1.0, 60.0 * 24.0 * 90.0);
+    let points = int_arg(args, "points", 30, 240) as u32;
+    let to = now_ms();
+    let from = to.saturating_sub((minutes * 60_000.0) as u64);
+    let span = ((to - from) / u64::from(points.max(1))).max(1);
+    let stores = ctx.histories(settings);
+    if stores.is_empty() {
+        return Err(no_history());
+    }
+    for (source, store) in &stores {
+        // Program → its (rate, longest frame, slowest 1 %) points.
+        let mut programs: std::collections::BTreeMap<String, [Vec<DevicePoint>; 3]> =
+            Default::default();
+        for s in store
+            .device_points(from, to, points)
+            .map_err(|e| e.to_string())?
+        {
+            let slot = match s.kind {
+                DeviceKind::FrameRate => 0,
+                DeviceKind::LongestFrame => 1,
+                DeviceKind::SlowFrames => 2,
+                _ => continue,
+            };
+            if wanted(&s.device) {
+                programs.entry(s.device).or_default()[slot] = s.points;
+            }
+        }
+        if programs.is_empty() {
+            continue;
+        }
+        let max = |list: &[DevicePoint]| list.iter().map(|p| p.max).reduce(f32::max);
+        // The points of one interval, by its start.
+        let at = |list: &[DevicePoint], start: u64| {
+            list.iter()
+                .find(|p| interval_of(p.timestamp_ms, from, span).0 == start)
+                .map(|p| p.max)
+        };
+        // Stored as the time of the slowest frames; asked for as a rate.
+        let low = |ms: f32| r1(1000.0 / ms);
+        return Ok(json!({
+            "source": source,
+            "from": iso(from),
+            "to": iso(to),
+            "interval_seconds": (span / 1000).max(1),
+            "programs": programs.iter().map(|(name, [rate, longest, slow])| {
+                let mut m = Map::new();
+                m.insert("name".into(), json!(name));
+                put(&mut m, "longest_frame_ms", max(longest).map(r1));
+                put(&mut m, "fps_1_percent_low_worst", max(slow).map(low));
+                m.insert("points".into(), rate.iter().map(|p| {
+                    let start = interval_of(p.timestamp_ms, from, span).0;
+                    let mut m = Map::new();
+                    m.insert("time".into(), json!(iso(start)));
+                    m.insert("fps_avg".into(), json!(r1(p.avg)));
+                    put(&mut m, "longest_frame_ms", at(longest, start).map(r1));
+                    put(&mut m, "fps_1_percent_low", at(slow, start).map(low));
+                    Value::Object(m)
+                }).collect());
+                Value::Object(m)
+            }).collect::<Vec<_>>(),
+        }));
+    }
+    Err(format!(
+        "The history has no frame rates for this in the last {minutes} minutes. They are \
+         recorded on Windows while the background service runs, or the app as administrator."
     ))
 }
 
@@ -1159,6 +1543,9 @@ const NOT_IN_RAM: &str = if cfg!(windows) {
     "swapped_mib"
 };
 
+/// Load of a process's busiest thread, percent of one core.
+const THREAD: &str = "busiest_thread_percent";
+
 /// CPU the visible processes don't explain (protected or short-lived
 /// processes, the kernel), in percent of the machine.
 fn unattributed_cpu(total: f32, processes: &[tm_core::ProcessSnapshot]) -> f32 {
@@ -1283,6 +1670,70 @@ mod tests {
     }
 
     #[test]
+    fn a_graphics_cards_missing_values_are_named_not_zero() {
+        let mut m = Map::new();
+        gpu_telemetry(
+            &mut m,
+            &tm_core::GpuTelemetry {
+                celsius: Some(61.04),
+                fan_rpm: Some(0),
+                ..Default::default()
+            },
+        );
+        assert_eq!(m["temperature_celsius"], 61.0);
+        assert_eq!(m["fan_rpm"], 0, "stands still, which is a reading");
+        assert!(m["hotspot_celsius"].is_null());
+        assert_eq!(
+            m["not_available"],
+            json!([
+                "hotspot_celsius",
+                "clock_mhz",
+                "memory_clock_mhz",
+                "chip_power_watts",
+                "board_power_watts"
+            ])
+        );
+    }
+
+    #[test]
+    fn history_gives_each_graphics_card_its_own_values() {
+        let line = |kind, device: &str, label: Option<&str>, avg: f32| DeviceSeries {
+            kind,
+            device: device.into(),
+            label: label.map(Into::into),
+            points: vec![tm_core::history_store::DevicePoint {
+                timestamp_ms: 61_000,
+                avg,
+                max: avg + 5.0,
+            }],
+        };
+        let r = gpu_history(
+            &[
+                line(DeviceKind::GpuEngine, "a\0graphics", Some("Card"), 90.0),
+                line(DeviceKind::GpuEngine, "b\0graphics", Some("Built-in"), 1.0),
+                line(DeviceKind::Temperature, "gpu\0gpu@Card", Some("Card"), 60.0),
+                line(DeviceKind::Temperature, "cpu\0k10temp", None, 70.0),
+                line(DeviceKind::Fan, "gpu@Card:1", Some("Card"), 900.0),
+                line(DeviceKind::GpuHotspot, "a", Some("Card"), 75.0),
+                line(DeviceKind::GpuPower, "a", Some("Card"), 150.0),
+            ],
+            0,
+            60_000,
+        );
+        assert_eq!(r.len(), 2);
+        assert_eq!(r[0]["name"], "Card");
+        assert_eq!(r[0]["not_available"], json!(["clock"]));
+        let p = &r[0]["points"][0];
+        assert_eq!(p["time"], "1970-01-01T00:01:00Z");
+        assert_eq!(p["temperature_avg_celsius"], 60.0);
+        assert_eq!(p["hotspot_max_celsius"], 80.0);
+        assert_eq!(p["power_avg_watts"], 150.0);
+        assert_eq!(p["fan_max_rpm"], 905.0);
+        assert_eq!(r[1]["points"], json!([]));
+        assert_eq!(r[1]["not_available"].as_array().unwrap().len(), 5);
+    }
+
+    #[test]
     fn history_points_are_named_by_their_interval() {
         const MIN: u64 = 60_000;
         // Five-minute intervals from 0; data from 7:52 on.
@@ -1317,9 +1768,27 @@ mod tests {
             swap_bytes: None,
             net_received_bytes_per_sec: None,
             net_sent_bytes_per_sec: None,
+            gpu_dedicated_bytes: None,
+            gpu_shared_bytes: None,
+            busiest_thread_percent: None,
         };
         assert!((unattributed_cpu(62.9, &[p(0.2), p(0.1)]) - 62.6).abs() < 1e-3);
         assert_eq!(unattributed_cpu(5.0, &[p(4.0), p(3.0)]), 0.0);
+    }
+
+    #[test]
+    fn video_memory_adds_up_and_stays_unknown() {
+        const MIB: u64 = 1 << 20;
+        let fields = |v: VideoMemory| {
+            let mut m = Map::new();
+            v.put(&mut m);
+            Value::Object(m)
+        };
+        let mut game = VideoMemory(Some(3000 * MIB), None);
+        game.add(VideoMemory(Some(500 * MIB), None));
+        assert_eq!(game.total(), 3500 * MIB);
+        assert_eq!(fields(game), json!({"video_memory_mib": mib(3500 * MIB)}));
+        assert_eq!(fields(VideoMemory::default()), json!({}), "missing, not 0");
     }
 
     #[test]
@@ -1383,6 +1852,46 @@ mod tests {
         }
     }
 
+    /// A spinning thread is found by the process, its list and its details.
+    #[test]
+    #[cfg(any(target_os = "linux", windows))]
+    fn finds_a_thread_that_fills_a_core() {
+        let stop = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let spin = {
+            let stop = stop.clone();
+            std::thread::Builder::new()
+                .name("spinner".into())
+                .spawn(move || {
+                    while !stop.load(std::sync::atomic::Ordering::Relaxed) {
+                        std::hint::black_box(0);
+                    }
+                })
+                .unwrap()
+        };
+        let mut ctx = context();
+        let me = std::process::id();
+        let list = list_processes(
+            &json!({"sort_by": "busiest_thread", "limit": 200}),
+            &mut ctx,
+        )
+        .unwrap();
+        let details = process_details(&json!({"pid": me}), &mut ctx).unwrap();
+        stop.store(true, std::sync::atomic::Ordering::Relaxed);
+        spin.join().unwrap();
+        let mine = list["processes"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|p| p["pid"] == me)
+            .expect("this process is listed");
+        assert!(mine[THREAD].as_f64().unwrap() > 20.0, "{mine}");
+        let threads = details["busiest_threads"].as_array().unwrap();
+        assert!(
+            threads.iter().any(|t| t["name"] == "spinner"),
+            "{threads:?}"
+        );
+    }
+
     #[test]
     fn describes_this_process_and_refuses_a_missing_one() {
         let mut ctx = context();
@@ -1401,6 +1910,69 @@ mod tests {
         for f in [history, processes_at, events] {
             let e = f(&json!({"minutes_ago": 1}), &ctx, &settings).unwrap_err();
             assert!(e.contains("no history"), "{e}");
+        }
+    }
+
+    #[test]
+    fn reads_frame_rates_from_the_history() {
+        use tm_core::history_store::{DeviceKind, DeviceValue, Record};
+        let dir = tempfile::tempdir().unwrap();
+        let start = now_ms() - 300_000;
+        {
+            let mut store = HistoryStore::open(dir.path(), Retention::default()).unwrap();
+            let value = |kind, device: &str, value| DeviceValue {
+                kind,
+                device: device.into(),
+                label: None,
+                value,
+            };
+            let records: Vec<Record> = (0..10)
+                .map(|s| Record {
+                    timestamp_ms: start + s * 1000,
+                    cpu: 10.0,
+                    memory_used: 1,
+                    memory_total: 2,
+                    swap_used: 0,
+                    devices: None,
+                    device_values: vec![
+                        value(DeviceKind::FrameRate, "Game.exe", 90.0),
+                        value(
+                            DeviceKind::LongestFrame,
+                            "Game.exe",
+                            if s == 4 { 250.0 } else { 12.0 },
+                        ),
+                        value(DeviceKind::SlowFrames, "Game.exe", 50.0),
+                        value(DeviceKind::FrameRate, "player.exe", 60.0),
+                        value(DeviceKind::Fan, "fan", 800.0),
+                    ],
+                    processes: Vec::new(),
+                    process_totals: None,
+                })
+                .collect();
+            store.record(&records).unwrap();
+        }
+        let mut ctx = context();
+        let settings = McpSettings {
+            history_dir: Some(dir.path().to_path_buf()),
+            ..Default::default()
+        };
+        let mut read = |args: Value| frame_rates(&args, &mut ctx, &settings);
+        let r = read(json!({"minutes": 10})).unwrap();
+        assert_eq!(r["programs"].as_array().unwrap().len(), 2);
+        let game = &r["programs"][0];
+        assert_eq!(game["name"], "Game.exe");
+        assert_eq!(game["longest_frame_ms"], 250.0);
+        assert_eq!(game["fps_1_percent_low_worst"], 20.0);
+        assert_eq!(game["points"][0]["fps_avg"], 90.0);
+        // Not measured is left out, not reported as 0.
+        assert!(r["programs"][1].get("longest_frame_ms").is_none());
+        let r = read(json!({"minutes": 10, "name": "PLAY"})).unwrap();
+        assert_eq!(r["programs"][0]["name"], "player.exe");
+        let e = read(json!({"minutes": 10, "name": "other"})).unwrap_err();
+        assert!(e.contains("no frame rates"), "{e}");
+        if !cfg!(windows) {
+            let e = read(json!({})).unwrap_err();
+            assert!(e.contains("not available"), "{e}");
         }
     }
 

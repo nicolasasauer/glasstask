@@ -254,6 +254,34 @@ void main() {
       expect(table.rows.last.skip(2), [22, 22, 5]);
     });
 
+    test('frames: longest frame and rate of each program', () async {
+      stream.add(
+        sample(
+          t: t0 + 1500,
+          processes: [],
+          frames: FramesSample(
+            timestampMs: t0,
+            programs: [programFrames('game.exe', longest: 184)],
+          ),
+        ),
+      );
+      await Future<void>.delayed(Duration.zero);
+      final frames = chartExportSeries(
+        OverviewChart.frames,
+        controller: controller,
+        fromMs: t0,
+        toMs: t0 + 2000,
+      );
+      expect(
+        {for (final s in frames) s.columns.single.name: s.points.single.value},
+        {
+          'longest_frame_milliseconds [game.exe]': 184,
+          'frame_rate_frames_per_sec [game.exe]': 90,
+        },
+      );
+      expect(deviceKindOf(31), ('longest_frame', 'milliseconds'));
+    });
+
     test('stored: averages and peaks, memory also in bytes', () {
       final window = StoredWindow(
         fromMs: t0,

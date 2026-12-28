@@ -8,7 +8,7 @@ import '../frb_generated.dart';
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 
 // These functions are ignored because they are not marked as `pub`: `millis`, `to_i64`
-// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `from`, `from`, `from`, `from`, `from`, `from`, `from`
+// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`
 
 /// Shortest interval accepted by [`set_sample_interval`].
 int minSampleIntervalMs() =>
@@ -171,6 +171,26 @@ class FanSample {
           rpm == other.rpm;
 }
 
+/// How fluently the programs that draw steadily (games, videos) draw.
+class FramesSample {
+  /// The end of the time covered, a little before the sample's own time.
+  final PlatformInt64 timestampMs;
+  final List<ProgramFrames> programs;
+
+  const FramesSample({required this.timestampMs, required this.programs});
+
+  @override
+  int get hashCode => timestampMs.hashCode ^ programs.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is FramesSample &&
+          runtimeType == other.runtimeType &&
+          timestampMs == other.timestampMs &&
+          programs == other.programs;
+}
+
 /// Utilization of one kind of GPU engine (the busiest engine of that kind).
 class GpuEngineSample {
   final GpuEngineType engine;
@@ -219,6 +239,17 @@ class GpuSample {
   final PlatformInt64? sharedUsedBytes;
   final PlatformInt64? sharedTotalBytes;
 
+  /// The hottest spot on the chip, in °C. The usual temperature and the
+  /// fan are among the sensors.
+  final double? hotspotCelsius;
+  final int? clockMhz;
+  final int? memoryClockMhz;
+
+  /// Power draw in watts: the whole card's where [`Self::power_of_board`],
+  /// else the GPU chip's alone.
+  final double? powerWatts;
+  final bool powerOfBoard;
+
   const GpuSample({
     required this.id,
     required this.name,
@@ -227,6 +258,11 @@ class GpuSample {
     this.dedicatedTotalBytes,
     this.sharedUsedBytes,
     this.sharedTotalBytes,
+    this.hotspotCelsius,
+    this.clockMhz,
+    this.memoryClockMhz,
+    this.powerWatts,
+    required this.powerOfBoard,
   });
 
   @override
@@ -237,7 +273,12 @@ class GpuSample {
       dedicatedUsedBytes.hashCode ^
       dedicatedTotalBytes.hashCode ^
       sharedUsedBytes.hashCode ^
-      sharedTotalBytes.hashCode;
+      sharedTotalBytes.hashCode ^
+      hotspotCelsius.hashCode ^
+      clockMhz.hashCode ^
+      memoryClockMhz.hashCode ^
+      powerWatts.hashCode ^
+      powerOfBoard.hashCode;
 
   @override
   bool operator ==(Object other) =>
@@ -250,7 +291,12 @@ class GpuSample {
           dedicatedUsedBytes == other.dedicatedUsedBytes &&
           dedicatedTotalBytes == other.dedicatedTotalBytes &&
           sharedUsedBytes == other.sharedUsedBytes &&
-          sharedTotalBytes == other.sharedTotalBytes;
+          sharedTotalBytes == other.sharedTotalBytes &&
+          hotspotCelsius == other.hotspotCelsius &&
+          clockMhz == other.clockMhz &&
+          memoryClockMhz == other.memoryClockMhz &&
+          powerWatts == other.powerWatts &&
+          powerOfBoard == other.powerOfBoard;
 }
 
 /// One network adapter, as sent to Dart.
@@ -349,6 +395,17 @@ class ProcessSample {
   final PlatformInt64? netReceivedBytesPerSec;
   final PlatformInt64? netSentBytesPerSec;
 
+  /// Graphics memory in bytes: on the card ("dedicated", VRAM) and in main
+  /// memory used by the GPU ("shared"). `None` where unknown.
+  final PlatformInt64? gpuDedicatedBytes;
+  final PlatformInt64? gpuSharedBytes;
+
+  /// Load of the busiest thread, percent of **one** logical processor,
+  /// 0–100: near 100, that thread holds the program back even where
+  /// `cpu_percent` is low. `None` where unknown (macOS; on Linux also
+  /// for processes that use next to no CPU).
+  final double? busiestThreadPercent;
+
   const ProcessSample({
     required this.pid,
     this.parentPid,
@@ -363,6 +420,9 @@ class ProcessSample {
     this.swapBytes,
     this.netReceivedBytesPerSec,
     this.netSentBytesPerSec,
+    this.gpuDedicatedBytes,
+    this.gpuSharedBytes,
+    this.busiestThreadPercent,
   });
 
   @override
@@ -379,7 +439,10 @@ class ProcessSample {
       startTimeS.hashCode ^
       swapBytes.hashCode ^
       netReceivedBytesPerSec.hashCode ^
-      netSentBytesPerSec.hashCode;
+      netSentBytesPerSec.hashCode ^
+      gpuDedicatedBytes.hashCode ^
+      gpuSharedBytes.hashCode ^
+      busiestThreadPercent.hashCode;
 
   @override
   bool operator ==(Object other) =>
@@ -398,7 +461,66 @@ class ProcessSample {
           startTimeS == other.startTimeS &&
           swapBytes == other.swapBytes &&
           netReceivedBytesPerSec == other.netReceivedBytesPerSec &&
-          netSentBytesPerSec == other.netSentBytesPerSec;
+          netSentBytesPerSec == other.netSentBytesPerSec &&
+          gpuDedicatedBytes == other.gpuDedicatedBytes &&
+          gpuSharedBytes == other.gpuSharedBytes &&
+          busiestThreadPercent == other.busiestThreadPercent;
+}
+
+/// One program's frame rate and frame times, as sent to Dart.
+class ProgramFrames {
+  final int pid;
+  final String name;
+
+  /// Frames per second since the previous reading.
+  final double fps;
+
+  /// The longest frame since the previous reading, in milliseconds;
+  /// `None` if none ended.
+  final double? longestMs;
+
+  /// Average, the slowest 1 % of the frames (as a rate) and the longest
+  /// frame over the last `span_s` seconds (up to a minute).
+  final double averageFps;
+  final double low1PercentFps;
+  final double spanLongestMs;
+  final double spanS;
+
+  const ProgramFrames({
+    required this.pid,
+    required this.name,
+    required this.fps,
+    this.longestMs,
+    required this.averageFps,
+    required this.low1PercentFps,
+    required this.spanLongestMs,
+    required this.spanS,
+  });
+
+  @override
+  int get hashCode =>
+      pid.hashCode ^
+      name.hashCode ^
+      fps.hashCode ^
+      longestMs.hashCode ^
+      averageFps.hashCode ^
+      low1PercentFps.hashCode ^
+      spanLongestMs.hashCode ^
+      spanS.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is ProgramFrames &&
+          runtimeType == other.runtimeType &&
+          pid == other.pid &&
+          name == other.name &&
+          fps == other.fps &&
+          longestMs == other.longestMs &&
+          averageFps == other.averageFps &&
+          low1PercentFps == other.low1PercentFps &&
+          spanLongestMs == other.spanLongestMs &&
+          spanS == other.spanS;
 }
 
 /// Where a temperature is measured.
@@ -494,6 +616,12 @@ class SystemSample {
   /// administrator rights or the background service.
   final bool processDiskAllIo;
 
+  /// Frame rate and frame times of the programs that draw steadily, on
+  /// the same samples as the process list; `None` also where they can't
+  /// be measured (Windows without administrator rights or the background
+  /// service, other systems).
+  final FramesSample? frames;
+
   const SystemSample({
     required this.timestampMs,
     required this.cpuTotal,
@@ -510,6 +638,7 @@ class SystemSample {
     this.gpus,
     this.sensors,
     required this.processDiskAllIo,
+    this.frames,
   });
 
   @override
@@ -528,7 +657,8 @@ class SystemSample {
       networks.hashCode ^
       gpus.hashCode ^
       sensors.hashCode ^
-      processDiskAllIo.hashCode;
+      processDiskAllIo.hashCode ^
+      frames.hashCode;
 
   @override
   bool operator ==(Object other) =>
@@ -549,7 +679,8 @@ class SystemSample {
           networks == other.networks &&
           gpus == other.gpus &&
           sensors == other.sensors &&
-          processDiskAllIo == other.processDiskAllIo;
+          processDiskAllIo == other.processDiskAllIo &&
+          frames == other.frames;
 }
 
 /// One temperature sensor, as sent to Dart.

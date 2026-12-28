@@ -473,6 +473,28 @@ void main() {
       await tester.pumpAndSettle();
     }
 
+    testWidgets('a full thread is marked beside the CPU value', (tester) async {
+      await pumpPage(tester);
+      stream.add(
+        sample(
+          t: 1000,
+          processes: [
+            process(10, 'browser', cpu: 20, thread: 70),
+            process(20, 'editor', cpu: 6, thread: 97),
+          ],
+        ),
+      );
+      await tester.pumpAndSettle();
+      final mark = find.byKey(const Key('thread-full'));
+      expect(mark, findsOneWidget);
+      expect(
+        find.ancestor(of: mark, matching: find.byKey(const Key('row-p:20'))),
+        findsOneWidget,
+      );
+      // The column itself is off at first.
+      expect(find.byKey(const Key('sort-thread')), findsNothing);
+    });
+
     testWidgets('can be switched on and off, and are remembered', (
       tester,
     ) async {

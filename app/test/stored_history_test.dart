@@ -576,6 +576,26 @@ void main() {
     expect(w.at(30000), isNull);
   });
 
+  test('a stored stutter is shown at its longest, not averaged away', () {
+    HistoryDeviceSeries series(int kind, double avg, double max) =>
+        HistoryDeviceSeries(
+          kind: kind,
+          device: 'game.exe',
+          timestampsMs: Int64List.fromList([0, 60000]),
+          avg: Float32List.fromList([avg, avg]),
+          max: Float32List.fromList([max, avg]),
+        );
+    final w = StoredWindow(
+      fromMs: 0,
+      toMs: 120000,
+      points: [historyPoint(0)],
+      devices: [series(30, 90, 95), series(31, 12, 250)],
+    );
+    expect(w.longestFrames.single.key, 'game.exe');
+    expect(w.longestFrames.single.points.map((p) => p.value), [250, 12]);
+    expect(w.frameRates.single.points.map((p) => p.value), [90, 90]);
+  });
+
   test('stored events of unknown kinds are skipped', () {
     expect(
       eventFromStored(HistoryEvent(timestampMs: 1, kind: 'fromTheFuture')),

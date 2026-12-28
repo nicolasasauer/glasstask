@@ -273,6 +273,46 @@
   "columnMemory": "Memory",
   "columnDisk": "Disk",
   "columnGpu": "GPU",
+  "columnGpuMemory": "GPU memory",
+  "@columnGpuMemory": {
+    "description": "Process list column: graphics memory on the card"
+  },
+  "columnGpuShared": "GPU shared",
+  "@columnGpuShared": {
+    "description": "Process list column: main memory used by the GPU"
+  },
+  "columnGpuMemoryHint": "The program's graphics memory. GPU memory is on the card (VRAM); shared is main memory the GPU uses for it, which is much slower – if it grows in a game, the card is probably full.",
+  "@columnGpuMemoryHint": {
+    "description": "Process list: tooltip of the graphics memory columns"
+  },
+  "gpuMemorySplit": "On the card {dedicated} · Shared {shared}",
+  "@gpuMemorySplit": {
+    "description": "Process list: tooltip of a process's graphics memory",
+    "placeholders": {
+      "dedicated": {
+        "type": "String"
+      },
+      "shared": {
+        "type": "String"
+      }
+    }
+  },
+  "gpuMemoryDedicated": "GPU memory (VRAM)",
+  "@gpuMemoryDedicated": {
+    "description": "Process details, comparison and GPU page: a program's graphics memory on the card"
+  },
+  "gpuMemoryShared": "GPU memory (shared)",
+  "@gpuMemoryShared": {
+    "description": "Process details, comparison and GPU page: main memory the GPU uses for a program"
+  },
+  "gpuMemoryByApp": "Graphics memory by app",
+  "@gpuMemoryByApp": {
+    "description": "GPU page: title of the list of apps with the most graphics memory"
+  },
+  "gpuMemoryNone": "No app uses graphics memory right now.",
+  "@gpuMemoryNone": {
+    "description": "GPU page: the list of apps is empty"
+  },
   "perSecond": "{value}/s",
   "@perSecond": {
     "placeholders": {
@@ -2122,6 +2162,16 @@
     "description": "Process details: note when the cores a process ran on are unknown",
     "placeholders": { "os": {"type": "String"} }
   },
+  "columnThread": "Busiest thread",
+  "@columnThread": { "description": "Process list: column with the load of a process's busiest single thread, percent of one core" },
+  "busiestThread": "Busiest thread",
+  "busiestThreadValue": "{percent} of one core",
+  "@busiestThreadValue": { "description": "Process details: load of the busiest thread", "placeholders": { "percent": {"type": "String"} } },
+  "busiestThreadFull": "{percent} of one core – full",
+  "@busiestThreadFull": { "description": "Process details: the busiest thread fills its core", "placeholders": { "percent": {"type": "String"} } },
+  "busiestThreadHint": "How much of one core the process's busiest thread used in the last second. A thread can't use more than one core: near 100 %, it holds the program back, even while the total CPU usage looks low. Often the case in games.",
+  "threadFullMark": "One thread fills a core ({percent}) and may hold the program back",
+  "@threadFullMark": { "description": "Process list: tooltip of the mark beside the CPU value", "placeholders": { "percent": {"type": "String"} } },
   "coreUse": "Core {n}: {percent}",
   "@coreUse": {
     "description": "Process details: tooltip of one core",
@@ -3914,5 +3964,63 @@
   "mcpToolAddNoteHint": "Writes a note with its time into GlassTask's history",
   "@mcpToolAddNoteHint": {
     "description": "MCP command"
-  }
+  },
+  "gpuHotspot": "Hotspot",
+  "@gpuHotspot": {
+    "description": "Label: the hottest spot on a graphics chip"
+  },
+  "gpuHotspotHint": "The hottest spot on the graphics chip, usually 10–20 °C above its temperature. The card slows down when it gets too hot here.",
+  "@gpuHotspotHint": {
+    "description": "Tooltip of gpuHotspot"
+  },
+  "gpuClock": "Clock",
+  "@gpuClock": {
+    "description": "Label: a graphics chip's current clock"
+  },
+  "gpuClockHint": "How fast the graphics chip runs at this moment. It drops to 0 MHz whenever the card has nothing to do, even between two frames.",
+  "@gpuClockHint": {
+    "description": "Tooltip of gpuClock"
+  },
+  "gpuMemoryClock": "Memory clock",
+  "@gpuMemoryClock": {
+    "description": "Label: the graphics memory's current clock"
+  },
+  "gpuPower": "Power draw",
+  "@gpuPower": {
+    "description": "Label: a graphics card's power draw in watts"
+  },
+  "gpuPowerBoardHint": "What the whole graphics card draws, with memory and fans.",
+  "@gpuPowerBoardHint": {
+    "description": "Tooltip of gpuPower where the whole card is measured"
+  },
+  "gpuPowerChipHint": "What the graphics chip draws. The whole card draws more; it doesn't report that.",
+  "@gpuPowerChipHint": {
+    "description": "Tooltip of gpuPower where only the chip is measured"
+  },
+  "gpuNotAvailable": "Not available on this card: {list}.",
+  "@gpuNotAvailable": {
+    "description": "The values a graphics card does not report, e.g. Hotspot, Clock",
+    "placeholders": { "list": {"type": "String"} }
+  },
+  "framesChartTitle": "Longest frame per app",
+  "framesChartHint": "How long the longest single picture (frame) of each second took. An even game draws a flat line; each spike is a stutter you may have noticed. 16.7 ms per frame are 60 pictures per second. Browsers and videos draw only when something changes, so their spikes can simply be pauses.",
+  "framesTitle": "Frame rate per app",
+  "framesSpan": "Last minute",
+  "framesNow": "Now",
+  "framesAverage": "Average",
+  "framesLow": "1 % low",
+  "framesLongest": "Longest frame",
+  "framesSpanHint": "Average, 1 % low and longest frame look back on the last minute, or as long as the app has been drawing.",
+  "framesLowHint": "The frame rate of the slowest hundredth of all frames. The further it lies below the average, the more it stutters.",
+  "framesFps": "{value} fps",
+  "@framesFps": {"placeholders": {"value": {"type": "String"}}},
+  "framesMs": "{value} ms",
+  "@framesMs": {"placeholders": {"value": {"type": "String"}}},
+  "framesTooltip": "{longest} · {rate}",
+  "@framesTooltip": {"placeholders": {"longest": {"type": "String"}, "rate": {"type": "String"}}},
+  "framesNone": "No app is drawing steadily right now. A game or a video appears here after a few seconds.",
+  "framesUnavailable": "Frame rates need administrator rights: start GlassTask as administrator, or install the background service in the settings.",
+  "capFrameRates": "Frame rate and stutters per app",
+  "mcpToolFrameRates": "Frame rates and stutters",
+  "mcpToolFrameRatesHint": "Frames per second, 1 % low and longest frame of games, now or over the stored time"
 }

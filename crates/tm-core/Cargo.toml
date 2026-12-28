@@ -45,6 +45,7 @@ windows-sys = { version = "0.59", features = [
     "Win32_System_EventLog",
     "Win32_System_IO",
     "Win32_System_Ioctl",
+    "Win32_System_LibraryLoader",
     "Win32_System_Performance",
     "Win32_System_Power",
     "Win32_System_ProcessStatus",
@@ -62,3 +63,12 @@ windows = { version = "0.62", features = ["ApplicationModel", "Foundation"] }
 
 [dev-dependencies]
 tempfile = "3"
+
+# A window to draw on, for the test of the frame times.
+[target.'cfg(windows)'.dev-dependencies]
+windows = { version = "0.62", features = [
+    "Win32_Graphics_Direct3D",
+    "Win32_Graphics_Direct3D11",
+    "Win32_Graphics_Dxgi_Common",
+    "Win32_UI_WindowsAndMessaging",
+] }

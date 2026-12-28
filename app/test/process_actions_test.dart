@@ -531,6 +531,28 @@ void main() {
       expect(find.textContaining('administrator rights'), findsNothing);
     });
 
+    testWidgets('says when one thread fills a core', (tester) async {
+      Text shown() =>
+          tester.widget<Text>(find.byKey(const Key('details-busiest-thread')));
+      await pumpPage(tester, [process(20, 'editor', cpu: 6, thread: 40)]);
+      await openDetails(tester, 'editor');
+      expect(shown().data, '40% of one core');
+      final at = tester.getTopLeft(find.byKey(const Key('details-suspend')));
+      stream.add(
+        sample(t: 2000, processes: [process(20, 'editor', cpu: 6, thread: 98)]),
+      );
+      await tester.pumpAndSettle();
+      expect(shown().data, '98% of one core – full');
+      expect(
+        tester.getTopLeft(find.byKey(const Key('details-suspend'))),
+        at,
+        reason: 'nothing moves as it fills up',
+      );
+      stream.add(sample(t: 3000, processes: [process(20, 'editor')]));
+      await tester.pumpAndSettle();
+      expect(shown().data, '–', reason: 'unknown is not 0');
+    });
+
     testWidgets('a slow core reading is not asked for again meanwhile', (
       tester,
     ) async {

@@ -29,6 +29,8 @@ pub enum Feature {
     StorageFast,
     FileLevelIo,
     BandwidthPerProcess,
+    /// Frame rate and frame times per program.
+    FrameRates,
     BackgroundHistory,
     /// Big new files and growing caches on whole drives, also while the
     /// app is closed (the service's file journal).
@@ -290,6 +292,16 @@ fn evaluate(p: &Probe, windows: bool) -> Vec<CapabilityItem> {
         _ => item(Feature::BandwidthPerProcess, Missing, Reason::Planned),
     };
 
+    // Present events: Windows only, with the same rights as the traffic.
+    let frames = match (windows, &p.agent) {
+        (false, _) => item(Feature::FrameRates, Missing, Reason::Planned),
+        (true, _) if p.elevated || service_running => {
+            item(Feature::FrameRates, Available, Reason::None)
+        }
+        (true, AgentState::Stopped) => item(Feature::FrameRates, Missing, Reason::ServiceStopped),
+        (true, _) => item(Feature::FrameRates, Missing, Reason::AdminOrService),
+    };
+
     let startup = match p.startup {
         (all, changeable) if changeable < all => {
             item(Feature::StartupChange, Partial, Reason::SomeNeedAdmin)
@@ -317,6 +329,7 @@ fn evaluate(p: &Probe, windows: bool) -> Vec<CapabilityItem> {
         item(Feature::StorageFast, Missing, Reason::Planned),
         item(Feature::FileLevelIo, Missing, Reason::Planned),
         bandwidth,
+        frames,
         service(Feature::BackgroundHistory),
         // The service reads file changes on Windows and Linux.
         if cfg!(any(windows, target_os = "linux")) {
@@ -502,6 +515,29 @@ mod tests {
     }
 
     #[test]
+    fn frame_rates_need_rights_and_windows() {
+        let on = |p: &Probe, windows| find(&evaluate(p, windows), Feature::FrameRates);
+        let admin = Probe {
+            elevated: true,
+            ..probe()
+        };
+        let stopped = Probe {
+            agent: AgentState::Stopped,
+            ..probe()
+        };
+        assert_eq!(
+            on(&probe(), true),
+            (Availability::Missing, Reason::AdminOrService)
+        );
+        assert_eq!(
+            on(&stopped, true),
+            (Availability::Missing, Reason::ServiceStopped)
+        );
+        assert_eq!(on(&admin, true), (Availability::Available, Reason::None));
+        assert_eq!(on(&admin, false), (Availability::Missing, Reason::Planned));
+    }
+
+    #[test]
     fn user_services_are_named_as_such() {
         let p = Probe {
             services: Ok((100, 12, 12)),
@@ -653,7 +689,7 @@ mod tests {
     #[test]
     fn checks_this_computer() {
         let report = capabilities();
-        assert_eq!(report.items.len(), 22);
+        assert_eq!(report.items.len(), 23);
         assert_eq!(
             report.items[0].availability,
             Availability::Available,

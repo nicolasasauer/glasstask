@@ -60,6 +60,9 @@ Fractions (percentages) have at most two decimals; byte counts and rates are who
 | `not_in_ram_bytes` | Memory not in RAM: in swap (Linux, exact), or private memory outside the working set (Windows, an upper bound: paged out, compressed, or never touched); empty if unknown |
 | `started_utc` | When the process started, ISO 8601 in UTC |
 | `executable` | Full path of the program file; empty if it can't be read (other users' processes) |
+| `gpu_dedicated_bytes` | Graphics memory on the card (VRAM); empty where not reported. On Windows at most what is in use on the card, as Windows can count too much for a process |
+| `gpu_shared_bytes` | Main memory the GPU uses for the process; empty where not reported |
+| `busiest_thread_percent` | Load of the process's busiest thread in percent of **one** logical processor, 0–100. Near 100, that thread holds the program back even where `cpu_percent` is low; empty if unknown (macOS; on Linux also processes that use next to no CPU) |
 
 ### System history (`system_history`)
 
@@ -86,13 +89,13 @@ Values the computer doesn't provide (e.g. paging on some systems, GPU without a 
 ### Process history (`process_history`)
 
 One row per process and recorded moment. To keep the history small, GlassTask stores only the **busiest processes**
-of each moment (the top ones by CPU, memory, disk, GPU and memory not in RAM), not every process.
+of each moment (the top ones by CPU, memory, disk, GPU, graphics memory, network and memory not in RAM), not every process.
 
 | Column | Meaning |
 |---|---|
 | `time_utc` | The moment (or the start of the minute), ISO 8601 in UTC |
 | `timestamp_ms` | The same, milliseconds since 1970-01-01 UTC |
-| `minute_summary` | `true`: a one-minute summary from the downsampled history (average CPU and disk; highest memory, GPU and not-in-RAM); `false`: one moment |
+| `minute_summary` | `true`: a one-minute summary from the downsampled history (average CPU, disk and busiest thread; highest memory, GPU, graphics memory and not-in-RAM); `false`: one moment |
 | `pid` | Process ID |
 | `name` | Process name |
 | `cpu_percent` | Share of the whole machine's CPU capacity, 0–100 |
@@ -100,6 +103,9 @@ of each moment (the top ones by CPU, memory, disk, GPU and memory not in RAM), n
 | `disk_bytes_per_sec` | Bytes read + written per second |
 | `gpu_percent` | GPU usage, 0–100; empty where not reported |
 | `not_in_ram_bytes` | Memory not in RAM; empty if unknown |
+| `gpu_dedicated_bytes` | Graphics memory on the card (VRAM); empty where not reported. On Windows at most what is in use on the card, as Windows can count too much for a process |
+| `gpu_shared_bytes` | Main memory the GPU uses for the process; empty where not reported |
+| `busiest_thread_percent` | Load of the process's busiest thread in percent of **one** logical processor, 0–100. Near 100, that thread holds the program back even where `cpu_percent` is low; empty if unknown (macOS; on Linux also processes that use next to no CPU) |
 
 With the background service installed, the history it recorded while the app was closed is included.
 
@@ -112,7 +118,7 @@ span in view – the selected time range, or the part zoomed into or paused at �
 - `time_utc` (ISO 8601 in UTC, with milliseconds where samples come several times a second) and `timestamp_ms`;
 - then one column per line, the unit in its name: the chart's total (`cpu_percent`, `disk_bytes_per_sec`, …), each
   device of a chart with a line per device (`drive_active_percent [C:]`, `adapter_received_bytes_per_sec [Ethernet]`,
-  `gpu_engine_percent [<GPU> compute]`, `temperature_celsius [k10temp]`, …) and each app of a stacked chart
+  `gpu_engine_percent [<GPU> compute]`, `temperature_celsius [k10temp]`, `longest_frame_milliseconds [game.exe]`, …) and each app of a stacked chart
   (`app_cpu_percent [chrome]`, `app_memory_bytes [Code]`, … and `[other apps]` for the rest).
 
 A cell is empty where that line has no value at that moment: process lists come about once a second, the system
@@ -134,11 +140,11 @@ One row per device and span, oldest first.
 | Column | Meaning |
 |---|---|
 | `time_utc`, `timestamp_ms` | Start of the span |
-| `kind` | `drive_active`, `network` (older history: received + sent), `network_received`, `network_sent`, `gpu_engine`, `temperature`, `fan`, `cpu_clock`, `battery_charge` or `battery_power` |
-| `device` | The drive, adapter, GPU and engine, sensor chip, fan or battery |
+| `kind` | `drive_active`, `network` (older history: received + sent), `network_received`, `network_sent`, `gpu_engine`, `temperature`, `fan`, `cpu_clock`, `battery_charge`, `battery_power`, or per program (Windows) `frame_rate`, `longest_frame` and `slow_frames` (the mean of the slowest 1 % of the frames of the last minute; 1000 divided by it is the 1 % low) |
+| `device` | The drive, adapter, GPU and engine, sensor chip, fan, battery or program |
 | `label` | A drive's model or a GPU's name; empty if unknown |
 | `avg`, `max` | Average and highest value in the span, in `unit` |
-| `unit` | `percent`, `bytes_per_sec`, `celsius`, `rpm`, `mhz` or `watts` |
+| `unit` | `percent`, `bytes_per_sec`, `celsius`, `rpm`, `mhz`, `watts`, `frames_per_sec` or `milliseconds` |
 
 ### Events (`events`)
 

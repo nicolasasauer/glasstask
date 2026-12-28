@@ -22,6 +22,7 @@ const _tools = [
   'network_connections',
   'history',
   'processes_at',
+  'frame_rates',
   'events',
   'file_users',
   'startup_programs',
@@ -104,7 +105,7 @@ void main() {
   testWidgets('one access level, saved at once', (tester) async {
     final mcp = FakeMcp();
     await openDialog(tester, mcp);
-    expect(state(tester, 'read'), '13 of 13 allowed');
+    expect(state(tester, 'read'), '14 of 14 allowed');
     expect(state(tester, 'measure'), '3 of 3 allowed');
     expect(state(tester, 'write'), 'Off – needs “Read and write”');
 
@@ -154,7 +155,7 @@ void main() {
     await tester.tap(details);
     await tester.pumpAndSettle();
     expect(mcp.disabled, ['process_details']);
-    expect(state(tester, 'read'), '12 of 13 allowed');
+    expect(state(tester, 'read'), '13 of 14 allowed');
 
     await tester.tap(details);
     await tester.pumpAndSettle();
@@ -323,7 +324,7 @@ void main() {
       await openSettings(tester, mcp);
       final entry = find.byKey(const Key('settings-mcp'));
       await tester.ensureVisible(entry);
-      expect(find.text('Reading allowed · 15 of 16 commands'), findsOneWidget);
+      expect(find.text('Reading allowed · 16 of 17 commands'), findsOneWidget);
 
       await tester.tap(entry);
       await tester.pumpAndSettle();

@@ -323,6 +323,33 @@ class AppLocalizationsEn extends AppLocalizations {
   String get columnGpu => 'GPU';
 
   @override
+  String get columnGpuMemory => 'GPU memory';
+
+  @override
+  String get columnGpuShared => 'GPU shared';
+
+  @override
+  String get columnGpuMemoryHint =>
+      'The program\'s graphics memory. GPU memory is on the card (VRAM); shared is main memory the GPU uses for it, which is much slower – if it grows in a game, the card is probably full.';
+
+  @override
+  String gpuMemorySplit(String dedicated, String shared) {
+    return 'On the card $dedicated · Shared $shared';
+  }
+
+  @override
+  String get gpuMemoryDedicated => 'GPU memory (VRAM)';
+
+  @override
+  String get gpuMemoryShared => 'GPU memory (shared)';
+
+  @override
+  String get gpuMemoryByApp => 'Graphics memory by app';
+
+  @override
+  String get gpuMemoryNone => 'No app uses graphics memory right now.';
+
+  @override
   String perSecond(String value) {
     return '$value/s';
   }
@@ -2275,6 +2302,31 @@ class AppLocalizationsEn extends AppLocalizations {
   }
 
   @override
+  String get columnThread => 'Busiest thread';
+
+  @override
+  String get busiestThread => 'Busiest thread';
+
+  @override
+  String busiestThreadValue(String percent) {
+    return '$percent of one core';
+  }
+
+  @override
+  String busiestThreadFull(String percent) {
+    return '$percent of one core – full';
+  }
+
+  @override
+  String get busiestThreadHint =>
+      'How much of one core the process\'s busiest thread used in the last second. A thread can\'t use more than one core: near 100 %, it holds the program back, even while the total CPU usage looks low. Often the case in games.';
+
+  @override
+  String threadFullMark(String percent) {
+    return 'One thread fills a core ($percent) and may hold the program back';
+  }
+
+  @override
   String coreUse(String n, String percent) {
     return 'Core $n: $percent';
   }
@@ -4173,4 +4225,103 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String get mcpToolAddNoteHint =>
       'Writes a note with its time into GlassTask\'s history';
+
+  @override
+  String get gpuHotspot => 'Hotspot';
+
+  @override
+  String get gpuHotspotHint =>
+      'The hottest spot on the graphics chip, usually 10–20 °C above its temperature. The card slows down when it gets too hot here.';
+
+  @override
+  String get gpuClock => 'Clock';
+
+  @override
+  String get gpuClockHint =>
+      'How fast the graphics chip runs at this moment. It drops to 0 MHz whenever the card has nothing to do, even between two frames.';
+
+  @override
+  String get gpuMemoryClock => 'Memory clock';
+
+  @override
+  String get gpuPower => 'Power draw';
+
+  @override
+  String get gpuPowerBoardHint =>
+      'What the whole graphics card draws, with memory and fans.';
+
+  @override
+  String get gpuPowerChipHint =>
+      'What the graphics chip draws. The whole card draws more; it doesn\'t report that.';
+
+  @override
+  String gpuNotAvailable(String list) {
+    return 'Not available on this card: $list.';
+  }
+
+  @override
+  String get framesChartTitle => 'Longest frame per app';
+
+  @override
+  String get framesChartHint =>
+      'How long the longest single picture (frame) of each second took. An even game draws a flat line; each spike is a stutter you may have noticed. 16.7 ms per frame are 60 pictures per second. Browsers and videos draw only when something changes, so their spikes can simply be pauses.';
+
+  @override
+  String get framesTitle => 'Frame rate per app';
+
+  @override
+  String get framesSpan => 'Last minute';
+
+  @override
+  String get framesNow => 'Now';
+
+  @override
+  String get framesAverage => 'Average';
+
+  @override
+  String get framesLow => '1 % low';
+
+  @override
+  String get framesLongest => 'Longest frame';
+
+  @override
+  String get framesSpanHint =>
+      'Average, 1 % low and longest frame look back on the last minute, or as long as the app has been drawing.';
+
+  @override
+  String get framesLowHint =>
+      'The frame rate of the slowest hundredth of all frames. The further it lies below the average, the more it stutters.';
+
+  @override
+  String framesFps(String value) {
+    return '$value fps';
+  }
+
+  @override
+  String framesMs(String value) {
+    return '$value ms';
+  }
+
+  @override
+  String framesTooltip(String longest, String rate) {
+    return '$longest · $rate';
+  }
+
+  @override
+  String get framesNone =>
+      'No app is drawing steadily right now. A game or a video appears here after a few seconds.';
+
+  @override
+  String get framesUnavailable =>
+      'Frame rates need administrator rights: start GlassTask as administrator, or install the background service in the settings.';
+
+  @override
+  String get capFrameRates => 'Frame rate and stutters per app';
+
+  @override
+  String get mcpToolFrameRates => 'Frame rates and stutters';
+
+  @override
+  String get mcpToolFrameRatesHint =>
+      'Frames per second, 1 % low and longest frame of games, now or over the stored time';
 }

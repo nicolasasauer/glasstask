@@ -7,6 +7,20 @@
 #include "flutter_window.h"
 #include "utils.h"
 
+// Ends the sampling in the Rust core and waits for it. Windows would keep
+// the event sessions it listens to running after this process.
+static void EndSampling() {
+  const HMODULE core = ::GetModuleHandleW(L"tm_bridge.dll");
+  if (core == nullptr) {
+    return;
+  }
+  const auto end = reinterpret_cast<void (*)()>(
+      ::GetProcAddress(core, "glasstask_end_sampling"));
+  if (end != nullptr) {
+    end();
+  }
+}
+
 int APIENTRY wWinMain(_In_ HINSTANCE instance, _In_opt_ HINSTANCE prev,
                       _In_ wchar_t *command_line, _In_ int show_command) {
   // Attach to console when present (e.g., 'flutter run') or create a
@@ -50,6 +64,7 @@ int APIENTRY wWinMain(_In_ HINSTANCE instance, _In_opt_ HINSTANCE prev,
     ::DispatchMessage(&msg);
   }
 
+  EndSampling();
   ::CoUninitialize();
   return EXIT_SUCCESS;
 }

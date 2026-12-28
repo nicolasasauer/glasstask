@@ -57,6 +57,10 @@ pub struct SystemSnapshot {
     /// administrator rights) nor the background service count the real
     /// disk traffic (see [`crate::process_disk`]).
     pub process_disk_all_io: bool,
+    /// Frame rate and frame times of the programs that draw steadily, on
+    /// the same samples as the process list; `None` also where they can't
+    /// be measured (see [`crate::process_frames`]).
+    pub frames: Option<crate::FramesSnapshot>,
 }
 
 #[cfg(test)]

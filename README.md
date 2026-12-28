@@ -61,12 +61,15 @@ Windows and Linux, no admin rights needed:
 - Process list, tree and per-app groups with icons, a frozen order while you point at it, end process
   (tree) and priority.
 - Details of a process (double-click or Enter): command line, owner, parent, threads, who published and
-  signed the program (Windows), its recent CPU and memory, how many cores it keeps busy (and on Linux which);
+  signed the program (Windows), its recent CPU and memory, how many cores it keeps busy (and on Linux which) and whether a single thread fills one;
   suspend/resume, choose CPU cores, look it up online.
 - Memory pressure in plain words, commit charge, and how much of each process is out of RAM.
-- Network connections per process, disk active time per drive, GPU per engine and video memory.
+- Network connections per process, disk active time per drive, GPU per engine, and video
+  memory in total and per app.
 - Who is locking a file, startup programs, services, a storage analyser with cleanup suggestions that
   remembers earlier analyses and shows which folders grew since (caches marked).
+- Frame rate, 1 % low and longest frame of games and other apps that draw steadily (Windows, as administrator or
+  with the background service): each stutter is a spike in the chart, also in the stored history.
 - A page that says what works on this computer and what the optional background service adds.
 - An optional MCP server, so an AI assistant can read what the computer is doing and add notes to the timeline (see [below](#ai-assistants-mcp)).
 - Optionally starts with Windows (or at sign-in on Linux), minimised to the taskbar.
@@ -128,7 +131,7 @@ An AI assistant on the same computer – Claude Desktop, Claude Code or any othe
 minutes ago?", "What is using the network?", "Which program keeps this file open?", "What fills my drive?" – and measure one program: "Record
 my game while I play, then tell me what was at its limit." The optional server `tm-mcp`
 ships next to the app in the Windows zip, the Linux archive and the macOS app; the Windows app package (MSIX) has it
-as the command `tm-mcp`. It needs no administrator rights. With the access level *Read* it **writes nothing** – system overview, processes and their details, connections, the history with its events, file
+as the command `tm-mcp`. It needs no administrator rights. With the access level *Read* it **writes nothing** – system overview, processes and their details, connections, frame rates, the history with its events, file
 users, startup programs, services and the storage analyses (how full each drive is, the folder tree of the last
 analysis level by level, and what grew between analyses) – and can measure one program. A measurement records one
 program's CPU, memory, GPU, disk and network use every second (or the interval you ask for) until it is stopped,

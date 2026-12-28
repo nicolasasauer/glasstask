@@ -30,6 +30,15 @@ void main() {
     });
   });
 
+  test('frame times keep the decimal that matters', () {
+    expect(formatFrameMs(16.67, 'en'), '16.7');
+    expect(formatFrameMs(16.67, 'de'), '16,7');
+    expect(formatFrameMs(184.3, 'en'), '184');
+    expect(formatFrameMs(0, 'en'), '0');
+    expect(formatFps(59.94, 'en'), '60');
+    expect(formatFps(7.25, 'de'), '7,3');
+  });
+
   test('formatBytes moves up a unit when rounding reaches 1024', () {
     expect(formatBytes(1048575, 'en'), '1.0 MB');
     expect(formatBytes(1048524, 'en'), '1,023.9 KB');

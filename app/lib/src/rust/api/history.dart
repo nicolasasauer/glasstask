@@ -401,6 +401,11 @@ class HistoryProcess {
   final PlatformInt64? netReceived;
   final PlatformInt64? netSent;
 
+  /// Graphics memory in bytes, on the card and in main memory; `None`
+  /// where unknown.
+  final PlatformInt64? gpuDedicated;
+  final PlatformInt64? gpuShared;
+
   const HistoryProcess({
     required this.pid,
     required this.name,
@@ -411,6 +416,8 @@ class HistoryProcess {
     this.swap,
     this.netReceived,
     this.netSent,
+    this.gpuDedicated,
+    this.gpuShared,
   });
 
   @override
@@ -423,7 +430,9 @@ class HistoryProcess {
       gpu.hashCode ^
       swap.hashCode ^
       netReceived.hashCode ^
-      netSent.hashCode;
+      netSent.hashCode ^
+      gpuDedicated.hashCode ^
+      gpuShared.hashCode;
 
   @override
   bool operator ==(Object other) =>
@@ -438,5 +447,7 @@ class HistoryProcess {
           gpu == other.gpu &&
           swap == other.swap &&
           netReceived == other.netReceived &&
-          netSent == other.netSent;
+          netSent == other.netSent &&
+          gpuDedicated == other.gpuDedicated &&
+          gpuShared == other.gpuShared;
 }

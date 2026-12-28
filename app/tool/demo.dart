@@ -72,8 +72,19 @@ class _Proc {
   final noise = _Noise(0);
 }
 
+/// Graphics memory of each process, by program.
+const _vram = {
+  'dwm.exe': 420 * _mib,
+  'firefox.exe': 210 * _mib,
+  'Code.exe': 160 * _mib,
+  'explorer.exe': 60 * _mib,
+};
+
 /// The scripted machine.
 class Demo {
+  /// A second graphics card, whose driver reports little about itself.
+  bool secondGpu = false;
+
   /// The sensors of second t, if the demo has any.
   SensorsSample Function(int t)? sensors;
 
@@ -156,6 +167,13 @@ class Demo {
         start: -201 - i,
       ),
     _Proc(
+      9200,
+      'SnowPeak.exe',
+      r'C:\Games\SnowPeak\SnowPeak.exe',
+      parent: 3120,
+      start: -60,
+    ),
+    _Proc(
       8100,
       'robocopy.exe',
       r'C:\Windows\System32\Robocopy.exe',
@@ -168,7 +186,56 @@ class Demo {
   final _net = _Noise(12);
   final _video = _Noise(13);
 
+  /// Whether a game runs from the first minute on, with its frame rate
+  /// measured (Windows with administrator rights or the service).
+  bool frameRates = false;
+
+  /// The game's frames at second [t]: about 90 fps, uneven while the
+  /// build keeps the cores busy, with three stutters.
+  FramesSample? _frames(int t, int timestampMs) {
+    if (!frameRates) return null;
+    double longestAt(int s) => switch (s) {
+      262 => 184,
+      291 => 96,
+      418 => 231,
+      _ => 13 + _phase(s, 200, 330) * (12 + (s * 7919 % 23)) + s * 31 % 4,
+    };
+    final build = _phase(t, 200, 330);
+    var worst = 0.0;
+    for (var s = math.max(60, t - 60); s <= t; s++) {
+      worst = math.max(worst, longestAt(s));
+    }
+    final fps = 91 - build * 24 - longestAt(t) / 24;
+    return FramesSample(
+      timestampMs: timestampMs - 3500,
+      programs: [
+        if (t >= 60)
+          ProgramFrames(
+            pid: 9200,
+            name: 'SnowPeak.exe',
+            fps: fps,
+            longestMs: longestAt(t),
+            averageFps: 88.6 - build * 20,
+            low1PercentFps: 1000 / (15 + worst / 12 + build * 14),
+            spanLongestMs: worst,
+            spanS: math.min(60, t - 59).toDouble(),
+          ),
+        ProgramFrames(
+          pid: 5411,
+          name: 'firefox.exe',
+          fps: 60 - (t % 3) * 0.4,
+          longestMs: 17.2 + t * 13 % 7,
+          averageFps: 59.8,
+          low1PercentFps: 44.3,
+          spanLongestMs: 24.1,
+          spanS: 60,
+        ),
+      ],
+    );
+  }
+
   bool _alive(_Proc p, int t) => switch (p.name) {
+    'SnowPeak.exe' => frameRates && t >= 60,
     'cargo.exe' || 'rustc.exe' => t >= 200 && t <= 330,
     'robocopy.exe' => t >= 400,
     _ => true,
@@ -223,6 +290,8 @@ class Demo {
           0,
           null,
         );
+      case 'SnowPeak.exe':
+        return (9 + n * 5, 2300 * _mib, 0, 0, 72 + n * 14);
       case 'OneDrive.exe':
         return (0.2 + backup * 2, 150 * _mib, 0, 0, null);
       case 'glasstask.exe':
@@ -256,6 +325,9 @@ class Demo {
   /// The disk figures per process count all I/O (Windows without
   /// administrator rights or the background service).
   bool diskAllIo = false;
+
+  /// A game held back by one thread: little CPU in total, one core full.
+  bool game = false;
 
   SystemSample sampleAt(int t, int timestampMs) {
     final processes = <ProcessSample>[];
@@ -319,9 +391,35 @@ class Demo {
           diskWriteBytesPerSec: w,
           gpuPercent: g,
           startTimeS: p.startTimeS,
+          // Spread over about three threads.
+          busiestThreadPercent: math.min(88, c * _cores / 3),
           swapBytes: p.name == 'firefox.exe' ? 40 * _mib : 2 * _mib,
           netReceivedBytesPerSec: networkPerProcess ? down : null,
           netSentBytesPerSec: networkPerProcess ? up : null,
+          gpuDedicatedBytes: _vram[p.name] ?? 0,
+          gpuSharedBytes: (_vram[p.name] ?? 0) ~/ 9,
+        ),
+      );
+    }
+    if (game) {
+      final n = _video.next();
+      cpu += 9 + n;
+      processes.add(
+        ProcessSample(
+          pid: 9200,
+          parentPid: 3120,
+          name: 'game.exe',
+          exePath: r'C:\Games\Demo\game.exe',
+          cpuPercent: 9 + n,
+          memoryBytes: 3 * _gib,
+          diskReadBytesPerSec: 0,
+          diskWriteBytesPerSec: 0,
+          gpuPercent: 58 + n * 6,
+          startTimeS: demoStartS - 900,
+          swapBytes: 5 * _mib,
+          netReceivedBytesPerSec: 0,
+          netSentBytesPerSec: 0,
+          busiestThreadPercent: 97 + n * 2,
         ),
       );
     }
@@ -397,7 +495,7 @@ class Demo {
           engines: [
             GpuEngineSample(
               engine: GpuEngineType.graphics,
-              percent: 6 + net * 8,
+              percent: frameRates && t >= 60 ? 80 + net * 10 : 6 + net * 8,
             ),
             GpuEngineSample(
               engine: GpuEngineType.videoDecode,
@@ -409,10 +507,28 @@ class Demo {
           dedicatedTotalBytes: 8 * _gib,
           sharedUsedBytes: 400 * _mib,
           sharedTotalBytes: 16 * _gib,
+          hotspotCelsius: sensors == null ? null : 58 + net * 6,
+          clockMhz: sensors == null ? null : (1450 + net * 900).round(),
+          memoryClockMhz: sensors == null ? null : 2250,
+          powerWatts: sensors == null ? null : 48 + net * 40,
+          powerOfBoard: true,
         ),
+        if (secondGpu)
+          GpuSample(
+            id: 'gpu1',
+            name: 'Built-in graphics',
+            engines: [
+              GpuEngineSample(engine: GpuEngineType.graphics, percent: net),
+            ],
+            sharedUsedBytes: 310 * _mib,
+            sharedTotalBytes: 16 * _gib,
+            clockMhz: 600,
+            powerOfBoard: false,
+          ),
       ],
       processDiskAllIo: diskAllIo,
       sensors: sensors?.call(t),
+      frames: _frames(t, timestampMs),
     );
   }
 
@@ -572,6 +688,8 @@ Future<StreamController<SystemSample>> pumpDemo(
   List<String> comparedApps = const [],
   bool networkPerProcess = true,
   bool diskAllIo = false,
+  bool game = false,
+  bool frameRates = false,
   UpdateChecker Function(AppSettings settings)? updates,
   ProcessIconSource? icons,
   WindowMode? windowMode,
@@ -581,6 +699,7 @@ Future<StreamController<SystemSample>> pumpDemo(
   int fastSeconds = 0,
   void Function(AppSettings settings)? configure,
   SensorsSample Function(int t)? sensors,
+  bool secondGpu = false,
   List<NetworkSample> Function(int t)? networks,
 }) async {
   await tester.runAsync(loadFonts);
@@ -590,7 +709,10 @@ Future<StreamController<SystemSample>> pumpDemo(
   final demo = Demo()
     ..networkPerProcess = networkPerProcess
     ..diskAllIo = diskAllIo
+    ..game = game
+    ..frameRates = frameRates
     ..sensors = sensors
+    ..secondGpu = secondGpu
     ..networks = networks;
   final stream = StreamController<SystemSample>();
   final controller = MonitorController(stream.stream);

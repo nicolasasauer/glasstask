@@ -5,7 +5,7 @@ import 'package:flutter_test/flutter_test.dart';
 const c = ProcessColumn.values;
 
 void main() {
-  test('defaults show what the list always showed, and the network', () {
+  test('defaults show what the list always showed, network and GPU memory', () {
     expect(ColumnLayout.defaults.visible, [
       ProcessColumn.pid,
       ProcessColumn.cpu,
@@ -14,6 +14,7 @@ void main() {
       ProcessColumn.network,
       ProcessColumn.swap,
       ProcessColumn.gpu,
+      ProcessColumn.gpuMemory,
     ]);
     expect(ColumnLayout.defaults.order.toSet(), ProcessColumn.values.toSet());
     expect(ColumnLayout.defaults.isDefault, isTrue);
@@ -37,22 +38,25 @@ void main() {
     // A layout from an older version without the newer columns: they
     // join after the column they follow by default, hidden as by default.
     final old = ColumnLayout.parse('memory,cpu,-pid,disk,future,cpu');
-    expect(old.order.take(4), [
+    expect(old.order.take(5), [
       ProcessColumn.memory,
       ProcessColumn.cpu,
+      // Newer, hidden.
+      ProcessColumn.thread,
       ProcessColumn.pid,
       ProcessColumn.disk,
     ]);
     expect(old.order.toSet(), ProcessColumn.values.toSet());
     expect(old.isVisible(ProcessColumn.pid), isFalse);
+    expect(old.isVisible(ProcessColumn.thread), isFalse);
     expect(old.isVisible(ProcessColumn.swap), isTrue);
     expect(old.isVisible(ProcessColumn.started), isFalse);
     // The network column (newer) right after the disk, shown; its
     // directions after the disk's, hidden.
-    expect(old.order.indexOf(ProcessColumn.network), 4);
+    expect(old.order.indexOf(ProcessColumn.network), 5);
     expect(old.isVisible(ProcessColumn.network), isTrue);
     expect(old.isVisible(ProcessColumn.netReceived), isFalse);
-    expect(old.order.indexOf(ProcessColumn.swap), 5);
+    expect(old.order.indexOf(ProcessColumn.swap), 6);
   });
 
   test('moves stay within the list', () {
@@ -77,7 +81,14 @@ void main() {
       ProcessColumn.memory,
     ]);
     expect(
-      l.fitting(10000, unavailable: {ProcessColumn.gpu, ProcessColumn.network}),
+      l.fitting(
+        10000,
+        unavailable: {
+          ProcessColumn.gpu,
+          ProcessColumn.gpuMemory,
+          ProcessColumn.network,
+        },
+      ),
       [
         ProcessColumn.pid,
         ProcessColumn.cpu,

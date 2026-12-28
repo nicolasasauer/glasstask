@@ -1495,6 +1495,52 @@ void main() {
     expect(range.selected, const Duration(minutes: 15));
   });
 
+  testWidgets('the GPU section shows frame rates, or why there are none', (
+    tester,
+  ) async {
+    debugDefaultTargetPlatformOverride = TargetPlatform.windows;
+    addTearDown(() => debugDefaultTargetPlatformOverride = null);
+    final settings = AppSettings.inMemory()
+      ..overviewSection = OverviewSection.gpu;
+    final gpus = [
+      gpu('a', engines: {GpuEngineType.graphics: 30}),
+    ];
+    var t = 0;
+    Future<void> feed(List<ProgramFrames>? programs) async {
+      t += 1000;
+      stream.add(
+        sample(
+          t: t,
+          processes: [],
+          gpus: gpus,
+          frames: programs == null
+              ? null
+              : FramesSample(timestampMs: t, programs: programs),
+        ),
+      );
+      await tester.pumpAndSettle();
+    }
+
+    await tester.pumpWidget(shell(settings: settings));
+    await feed(null);
+    final card = find.byKey(const Key('frames'));
+    Finder inCard(String text) =>
+        find.descendant(of: card, matching: find.textContaining(text));
+    expect(inCard('need administrator rights'), findsOneWidget);
+    expect(find.byKey(const Key('chart-frames')), findsNothing);
+
+    await feed([]);
+    expect(inCard('No app is drawing steadily'), findsOneWidget);
+    expect(inCard('fps'), findsNothing);
+
+    await feed([programFrames('game.exe')]);
+    expect(find.byKey(const Key('chart-frames')), findsOneWidget);
+    for (final value in ['game.exe', '90 fps', '88 fps', '41 fps', '184 ms']) {
+      expect(inCard(value), findsOneWidget, reason: value);
+    }
+    debugDefaultTargetPlatformOverride = null;
+  });
+
   testWidgets('shows memory pressure with swap and commit details', (
     tester,
   ) async {

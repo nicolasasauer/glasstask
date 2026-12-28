@@ -59,6 +59,7 @@ String mcpSummary(AppLocalizations l10n, McpSettingsInfo info) {
       ),
       'history' => (l10n.mcpToolHistory, l10n.mcpToolHistoryHint),
       'processes_at' => (l10n.mcpToolProcessesAt, l10n.mcpToolProcessesAtHint),
+      'frame_rates' => (l10n.mcpToolFrameRates, l10n.mcpToolFrameRatesHint),
       'events' => (l10n.mcpToolEvents, l10n.mcpToolEventsHint),
       'file_users' => (l10n.mcpToolFileUsers, l10n.mcpToolFileUsersHint),
       'startup_programs' => (
