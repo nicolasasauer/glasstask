@@ -6395,20 +6395,18 @@ class _GpusCard extends StatelessWidget {
                   child: Text(line, style: text.bodySmall),
                 ),
               ],
-              if (cardSensors.temperatures[g.id] != null ||
-                  cardSensors.fans[g.id] != null) ...[
-                const SizedBox(height: Space.xs),
-                // About as wide as the engines above, so label and value
-                // stay in one glance on wide windows.
-                ConstrainedBox(
-                  constraints: const BoxConstraints(maxWidth: 482),
-                  child: GpuSensorRows(
-                    key: Key('gpu-sensors-${g.id}'),
-                    temperatures: cardSensors.temperatures[g.id] ?? const [],
-                    fans: cardSensors.fans[g.id] ?? const [],
-                  ),
+              const SizedBox(height: Space.xs),
+              // About as wide as the engines above, so label and value
+              // stay in one glance on wide windows.
+              ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 482),
+                child: GpuSensorRows(
+                  key: Key('gpu-sensors-${g.id}'),
+                  gpu: g,
+                  temperatures: cardSensors.temperatures[g.id] ?? const [],
+                  fans: cardSensors.fans[g.id] ?? const [],
                 ),
-              ],
+              ),
             ],
           ],
         ),

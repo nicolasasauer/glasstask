@@ -88,10 +88,12 @@ pub struct GpuTelemetry {
     /// `Some(0)` for a fan that stands still (most cards stop their fans
     /// when idle).
     pub fan_rpm: Option<u32>,
-    /// The current clock of the 3D engine and of the graphics memory.
+    /// The current clock of the 3D engine and of the graphics memory;
+    /// `Some(0)` for a card that sleeps because it has nothing to do.
     pub clock_mhz: Option<u32>,
     pub memory_clock_mhz: Option<u32>,
-    /// Power draw of the GPU chip alone, in watts.
+    /// Power draw of the GPU chip alone, in watts; `None` for graphics
+    /// built into a processor, which only know the whole processor's.
     pub chip_watts: Option<f32>,
     /// Power draw of the whole card, in watts.
     pub board_watts: Option<f32>,
@@ -433,8 +435,9 @@ fn hwmon_telemetry(device: &std::path::Path) -> GpuTelemetry {
     };
     let celsius = |milli: f64| plausible_celsius(milli / 1000.0);
     let mhz = |hz: f64| (0.0..5e10).contains(&hz).then_some((hz / 1e6) as u32);
+    let celsius_of_edge = labelled("temp", "edge");
     GpuTelemetry {
-        celsius: labelled("temp", "edge")
+        celsius: celsius_of_edge
             .or_else(|| {
                 text("temp1_label".into())
                     .is_none()
@@ -449,8 +452,11 @@ fn hwmon_telemetry(device: &std::path::Path) -> GpuTelemetry {
         clock_mhz: labelled("freq", "sclk").and_then(mhz),
         memory_clock_mhz: labelled("freq", "mclk").and_then(mhz),
         // Microwatts; averaged by older drivers, the moment's by newer.
-        chip_watts: number("power1_average".into())
-            .or_else(|| number("power1_input".into()))
+        // amdgpu gives built-in graphics no power limit, and what it calls
+        // their power is the whole processor's.
+        chip_watts: (celsius_of_edge.is_none() || dir.join("power1_cap").exists())
+            .then(|| number("power1_average".into()).or_else(|| number("power1_input".into())))
+            .flatten()
             .and_then(|uw| plausible_watts(uw / 1e6)),
         board_watts: None,
     }
@@ -1124,8 +1130,14 @@ mod tests {
             let vendor = crate::adlx::read();
             println!("ADLX in {:?}: {vendor:#?}", start.elapsed());
         }
-        let mut reader = GpuReader::new();
+        #[cfg(windows)]
         for _ in 0..3 {
+            let start = std::time::Instant::now();
+            let n = gpu_sensors().len();
+            println!("Windows' own data of {n} cards in {:?}", start.elapsed());
+        }
+        let mut reader = GpuReader::new();
+        for _ in 0..5 {
             std::thread::sleep(std::time::Duration::from_secs(1));
             let start = std::time::Instant::now();
             let gpus = reader.read().gpus;
@@ -1162,6 +1174,7 @@ mod tests {
             ("freq2_label", "mclk"),
             ("freq2_input", "1124000000"),
             ("power1_average", "143000000"),
+            ("power1_cap", "165000000"),
         ]);
         assert_eq!(
             hwmon_telemetry(card.path()),
@@ -1176,6 +1189,18 @@ mod tests {
                 board_watts: None,
             }
         );
+    }
+
+    #[test]
+    fn built_in_graphics_dont_pass_the_processors_power_for_theirs() {
+        let built_in = hwmon_card(&[
+            ("temp1_label", "edge"),
+            ("temp1_input", "41000"),
+            ("power1_input", "88000000"),
+        ]);
+        let t = hwmon_telemetry(built_in.path());
+        assert_eq!(t.celsius, Some(41.0));
+        assert_eq!(t.watts(), None);
     }
 
     #[test]

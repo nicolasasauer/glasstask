@@ -27,7 +27,8 @@ pub struct Reading {
     pub hotspot_celsius: Option<f64>,
     pub clock_mhz: Option<i32>,
     pub memory_clock_mhz: Option<i32>,
-    /// The GPU chip's power, in watts.
+    /// The GPU chip's power, in watts; `None` for graphics built into a
+    /// processor, where it is the whole processor's.
     pub chip_watts: Option<f64>,
     /// The whole card's power, in watts.
     pub board_watts: Option<f64>,
@@ -67,9 +68,13 @@ const SYSTEM_GET_GPUS: usize = 1;
 const SYSTEM_GET_PERFORMANCE_MONITORING: usize = 9;
 const LIST_SIZE: usize = 3;
 const LIST_AT_GPU: usize = 11;
+const GPU_TYPE: usize = 5;
 const GPU_NAME: usize = 7;
 const MONITORING_CURRENT_GPU_METRICS: usize = 18;
 const MONITORING_SUPPORTED_GPU_METRICS: usize = 21;
+
+/// `GPUTYPE_INTEGRATED` of `ADLX_GPU_TYPE`.
+const TYPE_INTEGRATED: i32 = 1;
 
 /// The metrics used, by their place in the metrics' table
 /// (`IADLXGPUMetrics`); the question whether a card supports one is one
@@ -163,6 +168,8 @@ struct Card {
     gpu: Owned,
     support: Owned,
     name: String,
+    /// Built into the processor.
+    integrated: bool,
 }
 
 struct Adlx {
@@ -256,7 +263,13 @@ impl Adlx {
                 else {
                     continue;
                 };
-                self.cards.push(Card { gpu, support, name });
+                let integrated = gpu.value::<i32>(GPU_TYPE) == Some(TYPE_INTEGRATED);
+                self.cards.push(Card {
+                    gpu,
+                    support,
+                    name,
+                    integrated,
+                });
             }
         }
     }
@@ -293,7 +306,11 @@ impl Adlx {
                     hotspot_celsius: double(Metric::Hotspot),
                     clock_mhz: int(Metric::Clock),
                     memory_clock_mhz: int(Metric::MemoryClock),
-                    chip_watts: double(Metric::ChipPower),
+                    // Built-in graphics report the whole processor here:
+                    // dozens of watts while they do nothing.
+                    chip_watts: (!card.integrated)
+                        .then(|| double(Metric::ChipPower))
+                        .flatten(),
                     board_watts: double(Metric::BoardPower),
                     fan_rpm: int(Metric::Fan),
                 });

@@ -107,7 +107,8 @@ pub fn definitions() -> Vec<Value> {
              five busiest (this app's own marked self). Per graphics card: usage, video \
              memory, temperature, hotspot temperature, clocks, power draw (chip_power_watts: \
              the GPU chip; board_power_watts: the whole card) and fan. What a card or its \
-             driver doesn't report is null and listed in not_available; it is never 0. \
+             driver doesn't report is null and listed in not_available; it is never 0 (a \
+             clock of 0 is a sleeping card, a fan of 0 stands still). \
              cpu.unattributed_percent is the CPU no process explains.",
             none.clone(),
         ),

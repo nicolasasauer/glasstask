@@ -542,5 +542,10 @@ extension on GpuSample {
     dedicatedTotalBytes: dedicatedTotalBytes,
     sharedUsedBytes: sharedUsedBytes,
     sharedTotalBytes: sharedTotalBytes,
+    hotspotCelsius: hotspotCelsius,
+    clockMhz: clockMhz,
+    memoryClockMhz: memoryClockMhz,
+    powerWatts: powerWatts,
+    powerOfBoard: powerOfBoard,
   );
 }

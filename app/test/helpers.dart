@@ -74,6 +74,11 @@ GpuSample gpu(
   int? vramTotal,
   int? sharedUsed,
   int? sharedTotal,
+  double? hotspot,
+  int? clockMhz,
+  int? memoryClockMhz,
+  double? watts,
+  bool powerOfBoard = false,
 }) => GpuSample(
   id: name,
   name: name,
@@ -85,6 +90,11 @@ GpuSample gpu(
   dedicatedTotalBytes: vramTotal,
   sharedUsedBytes: sharedUsed,
   sharedTotalBytes: sharedTotal,
+  hotspotCelsius: hotspot,
+  clockMhz: clockMhz,
+  memoryClockMhz: memoryClockMhz,
+  powerWatts: watts,
+  powerOfBoard: powerOfBoard,
 );
 
 TemperatureSample temperature(
