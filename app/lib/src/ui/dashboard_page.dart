@@ -15,6 +15,7 @@ import '../model/devices.dart';
 import '../model/disk_flow.dart';
 import '../model/event_track.dart';
 import '../model/events.dart';
+import '../model/frames.dart';
 import '../model/history.dart';
 import '../model/memory_pressure.dart';
 import '../model/monitor_controller.dart';
@@ -38,6 +39,7 @@ import 'disk_flow_card.dart';
 import 'app_theme.dart';
 import 'design.dart';
 import 'event_track.dart';
+import 'frames_card.dart';
 import 'live_area_chart.dart';
 import 'motion.dart';
 import 'network_apps.dart';
@@ -1135,6 +1137,7 @@ class DashboardPageState extends State<DashboardPage> {
               controller.temperatureChart,
             ),
             OverviewChart.clock => () => lastOf(controller.clockChart),
+            OverviewChart.frames => () => lastOf(controller.frameChart),
             OverviewChart.fans => () => lastOf(controller.fanChart),
             OverviewChart.battery => () => lastOf(controller.batteryChart),
           };
@@ -1437,6 +1440,7 @@ class DashboardPageState extends State<DashboardPage> {
         OverviewChart.gpu => ProcessMetric.gpu,
         OverviewChart.paging || OverviewChart.swap => ProcessMetric.swap,
         OverviewChart.network ||
+        OverviewChart.frames ||
         OverviewChart.temperature ||
         OverviewChart.clock ||
         OverviewChart.fans ||
@@ -2225,6 +2229,75 @@ class DashboardPageState extends State<DashboardPage> {
       (key) => sensorLabels[key] ?? l10n.batteryTitle,
       percent,
     );
+    // Each app's longest frame, in the app's own colour.
+    final frameSeries = stored
+        ? window?.longestFrames ?? const <DeviceSeries>[]
+        : controller.frameSeries;
+    final frameGoneAfter = stored
+        ? math.max(150000, 3 * rangeMs ~/ maxStoredPoints)
+        : 10000;
+    String frameMs(double v) => l10n.framesMs(formatFrameMs(v, locale));
+    double? fpsAt(String name, int ms) {
+      if (!stored) {
+        final p = nearest(controller.frames, ms, (p) => p.timestampMs);
+        for (final f in p?.programs ?? const <ProgramFrames>[]) {
+          if (f.name == name) return f.fps;
+        }
+        return null;
+      }
+      for (final s in window?.frameRates ?? const <DeviceSeries>[]) {
+        if (s.key == name) {
+          return nearest(s.points, ms, (p) => p.timestampMs)?.value;
+        }
+      }
+      return null;
+    }
+
+    final frameLines = [
+      for (final s in frameSeries)
+        s.key == otherDevicesKey
+            ? ChartLine(s.points, colors.textSecondary, dash: const [2, 3])
+            : ChartLine(s.points, ProcessColors.forName(s.key, dark: dark)),
+    ];
+    String frameLabel(String key) =>
+        key == otherDevicesKey ? l10n.stackOther : key;
+    final frameEntries = [
+      for (final (i, s) in frameSeries.indexed)
+        if (lastBefore(s.points, endMs) case final last)
+          if (last != null && last.timestampMs >= endMs - frameGoneAfter)
+            _DeviceEntry(frameLabel(s.key), frameLines[i], frameMs(last.value))
+          else
+            _DeviceEntry(
+              frameLabel(s.key),
+              frameLines[i],
+              l10n.processEnded,
+              removed: true,
+            ),
+    ];
+    // The most uneven app first, each with its frame rate then.
+    List<ChartTooltipRow> frameRows(int ms) {
+      final values = <(int, ChartPoint)>[
+        for (final (i, s) in frameSeries.indexed)
+          if (nearest(s.points, ms, (p) => p.timestampMs) case final p?
+              when (p.timestampMs - ms).abs() <=
+                  (stored ? frameGoneAfter : 1500))
+            (i, p),
+      ]..sort((a, b) => b.$2.value.compareTo(a.$2.value));
+      return [
+        for (final (i, p) in values)
+          ChartTooltipRow(frameEntries[i].label, switch (fpsAt(
+            frameSeries[i].key,
+            p.timestampMs,
+          )) {
+            final fps? => l10n.framesTooltip(
+              frameMs(p.value),
+              l10n.framesFps(formatFps(fps, locale)),
+            ),
+            null => frameMs(p.value),
+          }, line: frameLines[i]),
+      ];
+    }
+
     // The history keeps what was paged out only, so a stored span is
     // carried on with that part of the samples in memory.
     final pagingLive = stored
@@ -2795,6 +2868,30 @@ class DashboardPageState extends State<DashboardPage> {
             ),
           ),
         ),
+      if (controller.latestFrames != null || frameSeries.isNotEmpty)
+        (
+          OverviewChart.frames,
+          chartCard(
+            OverviewChart.frames,
+            title: l10n.framesChartTitle,
+            tooltip: l10n.framesChartHint,
+            color: colors.gpu,
+            devices: frameEntries,
+            chart: chart(
+              OverviewChart.frames,
+              controller.frameChart,
+              colors.gpu,
+              lines: frameLines,
+              rows: frameRows,
+              history: stored ? storedMaxOf(frameSeries) : null,
+              autoScale: true,
+              // At least two frames at 60 fps, so an even game doesn't
+              // look restless.
+              ceiling: (max) => niceCeiling(math.max(max, 33.3)),
+              valueLabel: frameMs,
+            ),
+          ),
+        ),
       if (controller.latestPaging == null ||
           controller.latestPaging!.pageOutBytesPerSec != null)
         (
@@ -2984,6 +3081,14 @@ class DashboardPageState extends State<DashboardPage> {
           when gpus.isNotEmpty && _section == OverviewSection.gpu)
         // With the sensors of the same moment as its usage: now.
         _GpusCard(gpus: gpus, color: colors.gpu, sensors: sensors),
+      // Only Windows reports frames; there it says what is missing.
+      if (_section == OverviewSection.gpu &&
+          (windows || controller.latestFrames != null))
+        FramesCard(
+          programs: controller.latestFrames,
+          exePathOf: (pid) => running[pid]?.exePath,
+          onOpenCapabilities: widget.onOpenCapabilities,
+        ),
       if (_section == OverviewSection.sensors)
         SensorsCard(
           sensors: shownSensors,
@@ -3363,6 +3468,7 @@ enum OverviewChart {
   disk,
   network,
   gpu,
+  frames,
   temperature,
   clock,
   fans,
@@ -3391,7 +3497,7 @@ OverviewSection sectionOf(OverviewChart chart) => switch (chart) {
   OverviewChart.paging || OverviewChart.swap => OverviewSection.pressure,
   OverviewChart.diskActive || OverviewChart.disk => OverviewSection.disk,
   OverviewChart.network => OverviewSection.network,
-  OverviewChart.gpu => OverviewSection.gpu,
+  OverviewChart.gpu || OverviewChart.frames => OverviewSection.gpu,
   OverviewChart.temperature ||
   OverviewChart.fans ||
   OverviewChart.battery => OverviewSection.sensors,

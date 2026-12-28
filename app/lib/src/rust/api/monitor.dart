@@ -8,7 +8,7 @@ import '../frb_generated.dart';
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 
 // These functions are ignored because they are not marked as `pub`: `millis`, `to_i64`
-// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `from`, `from`, `from`, `from`, `from`, `from`, `from`
+// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`
 
 /// Shortest interval accepted by [`set_sample_interval`].
 int minSampleIntervalMs() =>
@@ -169,6 +169,26 @@ class FanSample {
           id == other.id &&
           label == other.label &&
           rpm == other.rpm;
+}
+
+/// How fluently the programs that draw steadily (games, videos) draw.
+class FramesSample {
+  /// The end of the time covered, a little before the sample's own time.
+  final PlatformInt64 timestampMs;
+  final List<ProgramFrames> programs;
+
+  const FramesSample({required this.timestampMs, required this.programs});
+
+  @override
+  int get hashCode => timestampMs.hashCode ^ programs.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is FramesSample &&
+          runtimeType == other.runtimeType &&
+          timestampMs == other.timestampMs &&
+          programs == other.programs;
 }
 
 /// Utilization of one kind of GPU engine (the busiest engine of that kind).
@@ -392,6 +412,62 @@ class ProcessSample {
           netSentBytesPerSec == other.netSentBytesPerSec;
 }
 
+/// One program's frame rate and frame times, as sent to Dart.
+class ProgramFrames {
+  final int pid;
+  final String name;
+
+  /// Frames per second since the previous reading.
+  final double fps;
+
+  /// The longest frame since the previous reading, in milliseconds;
+  /// `None` if none ended.
+  final double? longestMs;
+
+  /// Average, the slowest 1 % of the frames (as a rate) and the longest
+  /// frame over the last `span_s` seconds (up to a minute).
+  final double averageFps;
+  final double low1PercentFps;
+  final double spanLongestMs;
+  final double spanS;
+
+  const ProgramFrames({
+    required this.pid,
+    required this.name,
+    required this.fps,
+    this.longestMs,
+    required this.averageFps,
+    required this.low1PercentFps,
+    required this.spanLongestMs,
+    required this.spanS,
+  });
+
+  @override
+  int get hashCode =>
+      pid.hashCode ^
+      name.hashCode ^
+      fps.hashCode ^
+      longestMs.hashCode ^
+      averageFps.hashCode ^
+      low1PercentFps.hashCode ^
+      spanLongestMs.hashCode ^
+      spanS.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is ProgramFrames &&
+          runtimeType == other.runtimeType &&
+          pid == other.pid &&
+          name == other.name &&
+          fps == other.fps &&
+          longestMs == other.longestMs &&
+          averageFps == other.averageFps &&
+          low1PercentFps == other.low1PercentFps &&
+          spanLongestMs == other.spanLongestMs &&
+          spanS == other.spanS;
+}
+
 /// Where a temperature is measured.
 enum SensorPlace {
   cpu,
@@ -485,6 +561,12 @@ class SystemSample {
   /// administrator rights or the background service.
   final bool processDiskAllIo;
 
+  /// Frame rate and frame times of the programs that draw steadily, on
+  /// the same samples as the process list; `None` also where they can't
+  /// be measured (Windows without administrator rights or the background
+  /// service, other systems).
+  final FramesSample? frames;
+
   const SystemSample({
     required this.timestampMs,
     required this.cpuTotal,
@@ -501,6 +583,7 @@ class SystemSample {
     this.gpus,
     this.sensors,
     required this.processDiskAllIo,
+    this.frames,
   });
 
   @override
@@ -519,7 +602,8 @@ class SystemSample {
       networks.hashCode ^
       gpus.hashCode ^
       sensors.hashCode ^
-      processDiskAllIo.hashCode;
+      processDiskAllIo.hashCode ^
+      frames.hashCode;
 
   @override
   bool operator ==(Object other) =>
@@ -540,7 +624,8 @@ class SystemSample {
           networks == other.networks &&
           gpus == other.gpus &&
           sensors == other.sensors &&
-          processDiskAllIo == other.processDiskAllIo;
+          processDiskAllIo == other.processDiskAllIo &&
+          frames == other.frames;
 }
 
 /// One temperature sensor, as sent to Dart.

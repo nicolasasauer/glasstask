@@ -45,6 +45,7 @@ SystemSample sample({
   List<NetworkSample>? networks,
   List<GpuSample>? gpus,
   SensorsSample? sensors,
+  FramesSample? frames,
   int swapUsed = 0,
   int swapTotal = 0,
   List<double> cores = const [10, 90],
@@ -64,7 +65,25 @@ SystemSample sample({
   networks: networks,
   gpus: gpus,
   sensors: sensors,
+  frames: frames,
   processDiskAllIo: processDiskAllIo,
+);
+
+/// A program that drew steadily, by default at 90 fps.
+ProgramFrames programFrames(
+  String name, {
+  int pid = 7,
+  double fps = 90,
+  double? longest = 12,
+}) => ProgramFrames(
+  pid: pid,
+  name: name,
+  fps: fps,
+  longestMs: longest,
+  averageFps: 88.4,
+  low1PercentFps: 41.2,
+  spanLongestMs: 184.3,
+  spanS: 60,
 );
 
 GpuSample gpu(

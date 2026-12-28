@@ -246,6 +246,27 @@ List<ExportSeries> chartExportSeries(
         appStack(ProcessMetric.gpu),
       ),
     ],
+    OverviewChart.frames => [
+      ...devices(
+        'longest_frame',
+        'milliseconds',
+        "An app's longest frame in the span",
+        w?.longestFrames ?? controller.frameSeries,
+      ),
+      ...devices(
+        'frame_rate',
+        'frames_per_sec',
+        "An app's frames per second",
+        w?.frameRates ??
+            splitByDevice(
+              controller.frames,
+              (p) => p.timestampMs,
+              (p) =>
+                  {for (final f in p.programs) f.name: f.fps}.entries
+                      .map((e) => (e.key, e.value)),
+            ),
+      ),
+    ],
     OverviewChart.temperature => devices(
       'temperature',
       'celsius',

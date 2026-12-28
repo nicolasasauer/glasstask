@@ -31,6 +31,7 @@ pub const READ_TOOLS: &[&str] = &[
     "network_connections",
     "history",
     "processes_at",
+    "frame_rates",
     "events",
     "file_users",
     "startup_programs",

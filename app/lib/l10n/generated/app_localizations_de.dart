@@ -4050,4 +4050,70 @@ class AppLocalizationsDe extends AppLocalizations {
   String autostartFailed(String message) {
     return 'Ließ sich nicht ändern: $message';
   }
+
+  @override
+  String get framesChartTitle => 'Längster Frame je App';
+
+  @override
+  String get framesChartHint =>
+      'Wie lange das längste einzelne Bild (Frame) jeder Sekunde gedauert hat. Ein gleichmäßig laufendes Spiel zeichnet eine flache Linie; jede Spitze ist ein Ruckler. 16,7 ms je Frame entsprechen 60 Bildern pro Sekunde. Browser und Videos zeichnen nur, wenn sich etwas ändert: Ihre Spitzen können einfach Pausen sein.';
+
+  @override
+  String get framesTitle => 'Bildrate je App';
+
+  @override
+  String get framesSpan => 'Letzte Minute';
+
+  @override
+  String get framesNow => 'Jetzt';
+
+  @override
+  String get framesAverage => 'Durchschnitt';
+
+  @override
+  String get framesLow => '1-%-Low';
+
+  @override
+  String get framesLongest => 'Längster Frame';
+
+  @override
+  String get framesSpanHint =>
+      'Durchschnitt, 1-%-Low und längster Frame gelten für die letzte Minute oder für die Zeit, seit die App zeichnet.';
+
+  @override
+  String get framesLowHint =>
+      'Die Bildrate des langsamsten Hundertstels aller Frames. Je weiter sie unter dem Durchschnitt liegt, desto stärker ruckelt es.';
+
+  @override
+  String framesFps(String value) {
+    return '$value fps';
+  }
+
+  @override
+  String framesMs(String value) {
+    return '$value ms';
+  }
+
+  @override
+  String framesTooltip(String longest, String rate) {
+    return '$longest · $rate';
+  }
+
+  @override
+  String get framesNone =>
+      'Gerade zeichnet keine App durchgehend. Ein Spiel oder Video erscheint hier nach einigen Sekunden.';
+
+  @override
+  String get framesUnavailable =>
+      'Bildraten brauchen Administratorrechte: Starte GlassTask als Administrator oder installiere den Hintergrunddienst in den Einstellungen.';
+
+  @override
+  String get capFrameRates => 'Bildrate und Ruckler je App';
+
+  @override
+  String get mcpToolFrameRates => 'Bildraten und Ruckler';
+
+  @override
+  String get mcpToolFrameRatesHint =>
+      'Bilder pro Sekunde, 1-%-Low und längster Frame von Spielen, jetzt oder über die gespeicherte Zeit';
 }

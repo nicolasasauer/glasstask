@@ -64,6 +64,8 @@ Windows and Linux, no admin rights needed:
 - Network connections per process, disk active time per drive, GPU per engine and video memory.
 - Who is locking a file, startup programs, services, a storage analyser with cleanup suggestions that
   remembers earlier analyses and shows which folders grew since (caches marked).
+- Frame rate, 1 % low and longest frame of games and other apps that draw steadily (Windows, as administrator or
+  with the background service): each stutter is a spike in the chart, also in the stored history.
 - A page that says what works on this computer and what the optional background service adds.
 - An optional MCP server, so an AI assistant can read what the computer is doing (see [below](#ai-assistants-mcp)).
 - Optionally starts with Windows (or at sign-in on Linux), minimised to the taskbar.

@@ -99,6 +99,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   FolderInfo dco_decode_box_autoadd_folder_info(dynamic raw);
 
   @protected
+  FramesSample dco_decode_box_autoadd_frames_sample(dynamic raw);
+
+  @protected
   PlatformInt64 dco_decode_box_autoadd_i_64(dynamic raw);
 
   @protected
@@ -208,6 +211,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   FolderSizeAt dco_decode_folder_size_at(dynamic raw);
+
+  @protected
+  FramesSample dco_decode_frames_sample(dynamic raw);
 
   @protected
   GpuEngineSample dco_decode_gpu_engine_sample(dynamic raw);
@@ -351,6 +357,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   List<ProcessSearchInfo> dco_decode_list_process_search_info(dynamic raw);
 
   @protected
+  List<ProgramFrames> dco_decode_list_program_frames(dynamic raw);
+
+  @protected
   List<RecentFileInfo> dco_decode_list_recent_file_info(dynamic raw);
 
   @protected
@@ -418,6 +427,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   FolderInfo? dco_decode_opt_box_autoadd_folder_info(dynamic raw);
+
+  @protected
+  FramesSample? dco_decode_opt_box_autoadd_frames_sample(dynamic raw);
 
   @protected
   PlatformInt64? dco_decode_opt_box_autoadd_i_64(dynamic raw);
@@ -504,6 +516,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   ProcessSearchInfo dco_decode_process_search_info(dynamic raw);
+
+  @protected
+  ProgramFrames dco_decode_program_frames(dynamic raw);
 
   @protected
   RecentFileInfo dco_decode_recent_file_info(dynamic raw);
@@ -695,6 +710,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   FolderInfo sse_decode_box_autoadd_folder_info(SseDeserializer deserializer);
 
   @protected
+  FramesSample sse_decode_box_autoadd_frames_sample(
+    SseDeserializer deserializer,
+  );
+
+  @protected
   PlatformInt64 sse_decode_box_autoadd_i_64(SseDeserializer deserializer);
 
   @protected
@@ -820,6 +840,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   FolderSizeAt sse_decode_folder_size_at(SseDeserializer deserializer);
+
+  @protected
+  FramesSample sse_decode_frames_sample(SseDeserializer deserializer);
 
   @protected
   GpuEngineSample sse_decode_gpu_engine_sample(SseDeserializer deserializer);
@@ -1005,6 +1028,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  List<ProgramFrames> sse_decode_list_program_frames(
+    SseDeserializer deserializer,
+  );
+
+  @protected
   List<RecentFileInfo> sse_decode_list_recent_file_info(
     SseDeserializer deserializer,
   );
@@ -1092,6 +1120,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   FolderInfo? sse_decode_opt_box_autoadd_folder_info(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  FramesSample? sse_decode_opt_box_autoadd_frames_sample(
     SseDeserializer deserializer,
   );
 
@@ -1212,6 +1245,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   ProcessSearchInfo sse_decode_process_search_info(
     SseDeserializer deserializer,
   );
+
+  @protected
+  ProgramFrames sse_decode_program_frames(SseDeserializer deserializer);
 
   @protected
   RecentFileInfo sse_decode_recent_file_info(SseDeserializer deserializer);
@@ -1426,6 +1462,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  void sse_encode_box_autoadd_frames_sample(
+    FramesSample self,
+    SseSerializer serializer,
+  );
+
+  @protected
   void sse_encode_box_autoadd_i_64(
     PlatformInt64 self,
     SseSerializer serializer,
@@ -1601,6 +1643,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   void sse_encode_folder_size_at(FolderSizeAt self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_frames_sample(FramesSample self, SseSerializer serializer);
 
   @protected
   void sse_encode_gpu_engine_sample(
@@ -1858,6 +1903,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  void sse_encode_list_program_frames(
+    List<ProgramFrames> self,
+    SseSerializer serializer,
+  );
+
+  @protected
   void sse_encode_list_recent_file_info(
     List<RecentFileInfo> self,
     SseSerializer serializer,
@@ -1974,6 +2025,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   void sse_encode_opt_box_autoadd_folder_info(
     FolderInfo? self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_opt_box_autoadd_frames_sample(
+    FramesSample? self,
     SseSerializer serializer,
   );
 
@@ -2126,6 +2183,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
     ProcessSearchInfo self,
     SseSerializer serializer,
   );
+
+  @protected
+  void sse_encode_program_frames(ProgramFrames self, SseSerializer serializer);
 
   @protected
   void sse_encode_recent_file_info(

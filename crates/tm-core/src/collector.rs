@@ -10,6 +10,7 @@ use sysinfo::{
 use crate::nt_process::NtProcess;
 use crate::process::is_listed;
 use crate::process_disk::ProcessDiskReader;
+use crate::process_frames::{FrameReader, FramesSnapshot};
 use crate::process_net::{NetCoverage, ProcessNetReader};
 use crate::{
     CpuSnapshot, DriveReader, GpuReader, MemorySnapshot, NetworkReader, PagingReader,
@@ -56,6 +57,8 @@ pub struct Collector {
     service_net: Option<PathBuf>,
     /// Real disk traffic per process (Windows), where these rights allow it.
     process_disk: Option<ProcessDiskReader>,
+    /// Frame times per program (Windows), where these rights allow it.
+    process_frames: Option<FrameReader>,
     /// The thread list read with the process counters at the last process
     /// refresh, for [`Collector::process_disk`].
     threads: crate::nt_process::Threads,
@@ -87,6 +90,7 @@ impl Collector {
             process_net: ProcessNetReader::new(),
             service_net: None,
             process_disk: ProcessDiskReader::new(),
+            process_frames: FrameReader::new(),
             threads: Default::default(),
         })
     }
@@ -121,6 +125,12 @@ impl Collector {
         self.process_disk.is_some()
     }
 
+    /// Whether this program measures the frame times of every program
+    /// itself (Windows, as administrator).
+    pub fn measures_frames(&self) -> bool {
+        self.process_frames.is_some()
+    }
+
     pub fn sample(&mut self) -> SystemSnapshot {
         self.system.refresh_cpu_usage();
         self.system.refresh_memory();
@@ -140,6 +150,7 @@ impl Collector {
         if let (Some(list), Some(gpu)) = (&mut processes, &gpu) {
             apply_gpu(list, gpu);
         }
+        let frames = processes.as_deref().and_then(|list| self.read_frames(list));
         // Paging rates are averages, so reading them as often as the process
         // list is enough and keeps the 100 ms tick cheap.
         let paging = processes_due.then(|| self.paging.read());
@@ -186,6 +197,19 @@ impl Collector {
             gpus: gpu.map(|g| g.gpus),
             sensors,
             process_disk_all_io,
+            frames,
+        }
+    }
+
+    /// The frame times of the programs in `list`: measured here as
+    /// administrator, else the background service's reading while it runs.
+    fn read_frames(&mut self, list: &[ProcessSnapshot]) -> Option<FramesSnapshot> {
+        match (&mut self.process_frames, &self.service_net) {
+            (Some(r), _) => Some(r.read(list)),
+            (None, Some(dir)) => {
+                crate::process_frames::read_live(dir, now_ms(), SERVICE_NET_MAX_AGE_MS)
+            }
+            (None, None) => None,
         }
     }
 

@@ -338,6 +338,7 @@ Status: based on research and experience. Every row will be confirmed with a pro
 | Open connections per process (who talks to whom) | ✅ | ✅ | ⚠️ own processes only | ✅ all |
 | **Bandwidth per process** | ❌ (✅ when the app runs as admin) | ✅ (ETW) | ⚠️ own processes, TCP only | ⚠️ all processes, TCP only (eBPF planned for UDP/QUIC) |
 | GPU usage & VRAM per process | ✅ (performance counters) | ✅ | ⚠️ vendor-dependent, own processes only | ✅ vendor-dependent |
+| **Frame rate, 1 % low, longest frame per app** | ❌ (✅ when the app runs as admin) | ✅ (ETW) | ❌ | ❌ |
 | Temperatures, fans | ⚠️ graphics card, drives (NVMe), ACPI thermal zones; graphics card fans only¹ | ⚠️ same as without admin¹ | ✅ (hwmon, thermal zones) | ✅ |
 | CPU clock per core, battery (charge, power, health) | ✅ | ✅ | ✅ (cpufreq, power_supply) | ✅ |
 | End own processes / priority | ✅ | ✅ | ✅ | ✅ |
@@ -494,6 +495,12 @@ Done:
   history; Linux reads hwmon, thermal zones, cpufreq and power_supply, Windows the ACPI thermal zones,
   the processor performance counter and the battery driver. Fans and the CPU's own temperature sensors on
   Windows need a kernel driver or elevated rights (planned for the service); the capabilities page says so.
+- **Frame rates per app** (Windows, as administrator or with the service): the time between two presents of a
+  program's busiest window, from Direct3D's own ETW events, or the graphics kernel's for programs that use neither
+  Direct3D 9 nor DXGI (Vulkan, OpenGL). The GPU section charts each app's longest frame per reading, as an average
+  hides stutters, and lists frame rate, average, 1 % low (the rate of the mean of the slowest 1 % of the frames) and
+  longest frame of the last minute; the history keeps them per app, and the MCP command `frame_rates` reads both.
+  The session is filtered to the four present events, so the cost follows the frames drawn, not the system's activity.
 - **Background service, stage 1:** `tm-agent` installs from the app and records the history while the app is
   closed; the app reads it.
 - **Releases:** one workflow builds the Windows zip and MSIX, the Linux tar.gz, the macOS zip and the

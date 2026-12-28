@@ -173,6 +173,25 @@ pub fn definitions() -> Vec<Value> {
             }}),
         ),
         (
+            "frame_rates",
+            "Frame rates and stutters",
+            "How fluently games and other programs that draw steadily run (Windows): frames \
+             per second, the 1 % low (the rate of the slowest hundredth of the frames) and \
+             the longest frame in milliseconds – a long frame or a low far below the average \
+             is a stutter the average hides. Without minutes: now, over the last minute. \
+             With minutes: each program over that time from the local history, interval by \
+             interval, so stutters can be matched with history, events and processes_at. A \
+             program appears after a few seconds of steady drawing. Browsers and videos \
+             draw only when something changes: their long frames can be pauses. Needs \
+             administrator rights or the app's background service.",
+            json!({"type": "object", "properties": {
+                "name": {"type": "string", "description": "Only programs whose name contains this (any case)."},
+                "minutes": {"type": "number", "minimum": 1,
+                            "description": "Look back this many minutes in the history instead of at now."},
+                "points": limit(30, 240),
+            }}),
+        ),
+        (
             "events",
             "Notable events",
             "Notable moments the app recorded: CPU spikes, busy drives, swapping, programs \
@@ -302,6 +321,7 @@ pub fn call(
         "network_connections" => network_connections(args, ctx),
         "history" => history(args, ctx, settings),
         "processes_at" => processes_at(args, ctx, settings),
+        "frame_rates" => frame_rates(args, ctx, settings),
         "events" => events(args, ctx, settings),
         "file_users" => file_users(args),
         "startup_programs" => Ok(startup_programs()),
@@ -739,6 +759,129 @@ fn processes_at(args: &Value, ctx: &Context, settings: &McpSettings) -> Result<V
         "The history has no processes around {}{}.",
         iso(at),
         oldest_note(&stores)
+    ))
+}
+
+fn frame_rates(args: &Value, ctx: &mut Context, settings: &McpSettings) -> Result<Value, String> {
+    let filter = str_arg(args, "name").map(str::to_lowercase);
+    let wanted = |name: &str| {
+        !is_own(name)
+            && filter
+                .as_ref()
+                .is_none_or(|f| name.to_lowercase().contains(f))
+    };
+    if args.get("minutes").and_then(Value::as_f64).is_some() {
+        return frame_history(args, ctx, settings, &wanted);
+    }
+    let Some(frames) = ctx.snapshot()?.frames else {
+        return Err(if cfg!(windows) {
+            "Frame rates are not available: Windows shares them only with administrator \
+             rights. Install or start the background service in the app's settings (an \
+             older one needs to be updated), or run the app as administrator."
+        } else {
+            "Frame rates are not available on this system yet (Windows only)."
+        }
+        .into());
+    };
+    let programs: Vec<Value> = frames
+        .programs
+        .iter()
+        .filter(|p| wanted(&p.name))
+        .map(|p| {
+            let mut m = Map::new();
+            m.insert("pid".into(), json!(p.pid));
+            m.insert("name".into(), json!(p.name));
+            m.insert("fps_now".into(), json!(r1(p.fps)));
+            m.insert("fps_avg".into(), json!(r1(p.average_fps)));
+            m.insert("fps_1_percent_low".into(), json!(r1(p.low_1_percent_fps)));
+            m.insert("longest_frame_ms".into(), json!(r1(p.span_longest_ms)));
+            m.insert("over_seconds".into(), json!(r0(p.span_s)));
+            Value::Object(m)
+        })
+        .collect();
+    let mut out = json!({"time": iso(frames.timestamp_ms), "programs": programs});
+    if programs.is_empty() {
+        out["note"] = json!(
+            "No such program draws steadily right now. One appears after a few seconds \
+             of steady drawing; use minutes to look back."
+        );
+    }
+    Ok(out)
+}
+
+/// Each program's frame rate and longest frames over the last `minutes`.
+fn frame_history(
+    args: &Value,
+    ctx: &Context,
+    settings: &McpSettings,
+    wanted: &dyn Fn(&str) -> bool,
+) -> Result<Value, String> {
+    use tm_core::history_store::{DeviceKind, DevicePoint};
+    let minutes = num_arg(args, "minutes", 60.0).clamp(1.0, 60.0 * 24.0 * 90.0);
+    let points = int_arg(args, "points", 30, 240) as u32;
+    let to = now_ms();
+    let from = to.saturating_sub((minutes * 60_000.0) as u64);
+    let span = ((to - from) / u64::from(points.max(1))).max(1);
+    let stores = ctx.histories(settings);
+    if stores.is_empty() {
+        return Err(no_history());
+    }
+    for (source, store) in &stores {
+        // Program → its (rate, longest frame, slowest 1 %) points.
+        let mut programs: std::collections::BTreeMap<String, [Vec<DevicePoint>; 3]> =
+            Default::default();
+        for s in store
+            .device_points(from, to, points)
+            .map_err(|e| e.to_string())?
+        {
+            let slot = match s.kind {
+                DeviceKind::FrameRate => 0,
+                DeviceKind::LongestFrame => 1,
+                DeviceKind::SlowFrames => 2,
+                _ => continue,
+            };
+            if wanted(&s.device) {
+                programs.entry(s.device).or_default()[slot] = s.points;
+            }
+        }
+        if programs.is_empty() {
+            continue;
+        }
+        let max = |list: &[DevicePoint]| list.iter().map(|p| p.max).reduce(f32::max);
+        // The points of one interval, by its start.
+        let at = |list: &[DevicePoint], start: u64| {
+            list.iter()
+                .find(|p| interval_of(p.timestamp_ms, from, span).0 == start)
+                .map(|p| p.max)
+        };
+        // Stored as the time of the slowest frames; asked for as a rate.
+        let low = |ms: f32| r1(1000.0 / ms);
+        return Ok(json!({
+            "source": source,
+            "from": iso(from),
+            "to": iso(to),
+            "interval_seconds": (span / 1000).max(1),
+            "programs": programs.iter().map(|(name, [rate, longest, slow])| {
+                let mut m = Map::new();
+                m.insert("name".into(), json!(name));
+                put(&mut m, "longest_frame_ms", max(longest).map(r1));
+                put(&mut m, "fps_1_percent_low_worst", max(slow).map(low));
+                m.insert("points".into(), rate.iter().map(|p| {
+                    let start = interval_of(p.timestamp_ms, from, span).0;
+                    let mut m = Map::new();
+                    m.insert("time".into(), json!(iso(start)));
+                    m.insert("fps_avg".into(), json!(r1(p.avg)));
+                    put(&mut m, "longest_frame_ms", at(longest, start).map(r1));
+                    put(&mut m, "fps_1_percent_low", at(slow, start).map(low));
+                    Value::Object(m)
+                }).collect());
+                Value::Object(m)
+            }).collect::<Vec<_>>(),
+        }));
+    }
+    Err(format!(
+        "The history has no frame rates for this in the last {minutes} minutes. They are \
+         recorded on Windows while the background service runs, or the app as administrator."
     ))
 }
 
@@ -1212,6 +1355,69 @@ mod tests {
         for f in [history, processes_at, events] {
             let e = f(&json!({"minutes_ago": 1}), &ctx, &settings).unwrap_err();
             assert!(e.contains("no history"), "{e}");
+        }
+    }
+
+    #[test]
+    fn reads_frame_rates_from_the_history() {
+        use tm_core::history_store::{DeviceKind, DeviceValue, Record};
+        let dir = tempfile::tempdir().unwrap();
+        let start = now_ms() - 300_000;
+        {
+            let mut store = HistoryStore::open(dir.path(), Retention::default()).unwrap();
+            let value = |kind, device: &str, value| DeviceValue {
+                kind,
+                device: device.into(),
+                label: None,
+                value,
+            };
+            let records: Vec<Record> = (0..10)
+                .map(|s| Record {
+                    timestamp_ms: start + s * 1000,
+                    cpu: 10.0,
+                    memory_used: 1,
+                    memory_total: 2,
+                    swap_used: 0,
+                    devices: None,
+                    device_values: vec![
+                        value(DeviceKind::FrameRate, "Game.exe", 90.0),
+                        value(
+                            DeviceKind::LongestFrame,
+                            "Game.exe",
+                            if s == 4 { 250.0 } else { 12.0 },
+                        ),
+                        value(DeviceKind::SlowFrames, "Game.exe", 50.0),
+                        value(DeviceKind::FrameRate, "player.exe", 60.0),
+                        value(DeviceKind::Fan, "fan", 800.0),
+                    ],
+                    processes: Vec::new(),
+                    process_totals: None,
+                })
+                .collect();
+            store.record(&records).unwrap();
+        }
+        let mut ctx = Context::new(None);
+        let settings = McpSettings {
+            history_dir: Some(dir.path().to_path_buf()),
+            ..Default::default()
+        };
+        let mut read = |args: Value| frame_rates(&args, &mut ctx, &settings);
+        let r = read(json!({"minutes": 10})).unwrap();
+        assert_eq!(r["programs"].as_array().unwrap().len(), 2);
+        let game = &r["programs"][0];
+        assert_eq!(game["name"], "Game.exe");
+        assert_eq!(game["longest_frame_ms"], 250.0);
+        assert_eq!(game["fps_1_percent_low_worst"], 20.0);
+        assert_eq!(game["points"][0]["fps_avg"], 90.0);
+        // Not measured is left out, not reported as 0.
+        assert!(r["programs"][1].get("longest_frame_ms").is_none());
+        let r = read(json!({"minutes": 10, "name": "PLAY"})).unwrap();
+        assert_eq!(r["programs"][0]["name"], "player.exe");
+        let e = read(json!({"minutes": 10, "name": "other"})).unwrap_err();
+        assert!(e.contains("no frame rates"), "{e}");
+        if !cfg!(windows) {
+            let e = read(json!({})).unwrap_err();
+            assert!(e.contains("not available"), "{e}");
         }
     }
 

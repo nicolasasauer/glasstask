@@ -120,6 +120,21 @@ String formatWeekdayDate(int timestampMs, String locale) =>
 String formatCelsius(double celsius, String locale) =>
     '${NumberFormat.decimalPatternDigits(locale: locale, decimalDigits: 0).format(celsius)}\u202f°C';
 
+/// A frame rate without its unit: whole frames, one decimal below ten.
+String formatFps(double fps, String locale) =>
+    NumberFormat.decimalPatternDigits(
+      locale: locale,
+      decimalDigits: fps < 9.95 ? 1 : 0,
+    ).format(fps);
+
+/// A frame time in milliseconds without its unit: one decimal below 100,
+/// as 16.7 and 17.4 ms are 60 and 57 frames per second.
+String formatFrameMs(double ms, String locale) =>
+    NumberFormat.decimalPatternDigits(
+      locale: locale,
+      decimalDigits: ms > 0 && ms < 99.95 ? 1 : 0,
+    ).format(ms);
+
 /// Formats a clock speed: GHz with two decimals from 1 GHz, else MHz,
 /// e.g. `3.20 GHz` / `3,20 GHz`, `800 MHz`.
 String formatMhz(double mhz, String locale) => mhz >= 1000

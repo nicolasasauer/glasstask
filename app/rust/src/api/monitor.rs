@@ -4,8 +4,8 @@ use std::sync::atomic::{AtomicU32, Ordering};
 use std::time::{Duration, Instant};
 
 use tm_core::{
-    BatteryState, Collector, DriveSnapshot, GpuEngineKind, GpuSnapshot, NetworkSnapshot,
-    PagingSnapshot, ProcessSnapshot, SensorKind, SensorsSnapshot, SystemSnapshot,
+    BatteryState, Collector, DriveSnapshot, FramesSnapshot, GpuEngineKind, GpuSnapshot,
+    NetworkSnapshot, PagingSnapshot, ProcessSnapshot, SensorKind, SensorsSnapshot, SystemSnapshot,
 };
 
 use crate::frb_generated::StreamSink;
@@ -43,6 +43,57 @@ pub struct SystemSample {
     /// pipes and devices too), not only the disk: Windows without
     /// administrator rights or the background service.
     pub process_disk_all_io: bool,
+    /// Frame rate and frame times of the programs that draw steadily, on
+    /// the same samples as the process list; `None` also where they can't
+    /// be measured (Windows without administrator rights or the background
+    /// service, other systems).
+    pub frames: Option<FramesSample>,
+}
+
+/// How fluently the programs that draw steadily (games, videos) draw.
+pub struct FramesSample {
+    /// The end of the time covered, a little before the sample's own time.
+    pub timestamp_ms: i64,
+    pub programs: Vec<ProgramFrames>,
+}
+
+/// One program's frame rate and frame times, as sent to Dart.
+pub struct ProgramFrames {
+    pub pid: u32,
+    pub name: String,
+    /// Frames per second since the previous reading.
+    pub fps: f32,
+    /// The longest frame since the previous reading, in milliseconds;
+    /// `None` if none ended.
+    pub longest_ms: Option<f32>,
+    /// Average, the slowest 1 % of the frames (as a rate) and the longest
+    /// frame over the last `span_s` seconds (up to a minute).
+    pub average_fps: f32,
+    pub low_1_percent_fps: f32,
+    pub span_longest_ms: f32,
+    pub span_s: f32,
+}
+
+impl From<FramesSnapshot> for FramesSample {
+    fn from(f: FramesSnapshot) -> Self {
+        Self {
+            timestamp_ms: to_i64(f.timestamp_ms),
+            programs: f
+                .programs
+                .into_iter()
+                .map(|p| ProgramFrames {
+                    pid: p.pid,
+                    name: p.name,
+                    fps: p.fps,
+                    longest_ms: p.longest_ms,
+                    average_fps: p.average_fps,
+                    low_1_percent_fps: p.low_1_percent_fps,
+                    span_longest_ms: p.span_longest_ms,
+                    span_s: p.span_s,
+                })
+                .collect(),
+        }
+    }
 }
 
 /// Where a temperature is measured.
@@ -372,6 +423,7 @@ impl From<SystemSnapshot> for SystemSample {
                 .map(|list| list.into_iter().map(Into::into).collect()),
             sensors: s.sensors.map(Into::into),
             process_disk_all_io: s.process_disk_all_io,
+            frames: s.frames.map(Into::into),
         }
     }
 }

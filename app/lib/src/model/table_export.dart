@@ -316,11 +316,11 @@ const deviceHistoryColumns = [
   ),
   ExportColumn(
     'kind',
-    'What is measured: drive_active, network, network_received, network_sent, gpu_engine, temperature, fan, cpu_clock, battery_charge or battery_power',
+    'What is measured: drive_active, network, network_received, network_sent, gpu_engine, temperature, fan, cpu_clock, battery_charge, battery_power, or per program frame_rate, longest_frame and slow_frames (the slowest 1 %)',
   ),
   ExportColumn(
     'device',
-    'The drive, network adapter, GPU and engine, sensor chip, fan or battery',
+    'The drive, network adapter, GPU and engine, sensor chip, fan, battery or program',
   ),
   ExportColumn(
     'label',
@@ -330,7 +330,7 @@ const deviceHistoryColumns = [
   ExportColumn('max', 'Highest value in the span, in the row\'s unit'),
   ExportColumn(
     'unit',
-    'Unit of avg and max: percent, bytes_per_sec, celsius, rpm, mhz or watts',
+    'Unit of avg and max: percent, bytes_per_sec, celsius, rpm, mhz, watts, frames_per_sec or milliseconds',
   ),
 ];
 
@@ -373,6 +373,9 @@ const eventColumns = [
   7 => ('battery_power', 'watts'),
   8 => ('network_received', 'bytes_per_sec'),
   9 => ('network_sent', 'bytes_per_sec'),
+  20 => ('frame_rate', 'frames_per_sec'),
+  21 => ('longest_frame', 'milliseconds'),
+  22 => ('slow_frames', 'milliseconds'),
   _ => ('kind_$kind', ''),
 };
 
