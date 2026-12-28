@@ -848,11 +848,20 @@ class _HomeShellState extends State<HomeShell> {
       builder: (context, constraints) {
         final size = constraints.biggest;
         final move = _move;
-        if (!_mini && move == null) _fullSize = size;
+        // Back in the full view, but the window hasn't grown yet: on Linux
+        // it does so a little after it was asked to. Until then the full
+        // view keeps its size instead of being squeezed into the small one.
+        final notGrown =
+            !_mini &&
+            move == null &&
+            _fullSize != null &&
+            size.width <= miniWindowSize.width;
+        if (!_mini && move == null && !notGrown) _fullSize = size;
         final fullSize = _fullSize ?? size;
         // Where the full view and the mini view sit in the window, and how
         // much the mini view shows.
-        var full = Offset.zero & (_mini || move != null ? fullSize : size);
+        var full =
+            Offset.zero & (_mini || move != null || notGrown ? fullSize : size);
         var miniAt = Offset.zero & size;
         var miniOpacity = 1.0;
         var showsFull = !_mini;
