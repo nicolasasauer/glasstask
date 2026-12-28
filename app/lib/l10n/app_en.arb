@@ -844,7 +844,7 @@
   "@eventsTitle": {
     "description": "Dashboard: events"
   },
-  "eventsHint": "Notable moments in the time span shown: load spikes, programs that started or ended, and background work such as virus scans or updates. They are also marked in the charts. Click one to see what was busy then.",
+  "eventsHint": "Notable moments in the time span shown: load spikes, programs that started or ended, background work such as virus scans or updates, and your notes. They are also marked in the charts. Click one to see what was busy then.",
   "@eventsHint": {
     "description": "Dashboard: events"
   },
@@ -2511,7 +2511,7 @@
   "@mcpAccessOffHint": {
     "description": "MCP dialog: hint when off"
   },
-  "mcpWriteLater": "Commands that change something (end, suspend, priority) come later – each one off until you turn it on, and confirmed in the app every time.",
+  "mcpWriteLater": "Commands that act on programs (end, suspend, priority) come later – each one off until you turn it on, and confirmed in the app every time.",
   "@mcpWriteLater": {
     "description": "MCP dialog: why read & write can't be chosen yet"
   },
@@ -3728,5 +3728,126 @@
   "autostartOpenSettings": "Open Windows settings",
   "autostartPolicyHint": "Set by your administrator.",
   "autostartFailed": "Couldn't be changed: {message}",
-  "@autostartFailed": {"placeholders": {"message": {"type": "String"}}}
+  "@autostartFailed": {"placeholders": {"message": {"type": "String"}}},
+  "noteAdd": "Note",
+  "@noteAdd": {
+    "description": "Timeline bar: button that adds a note"
+  },
+  "noteAddHint": "Note what just happened, at the moment shown or picked (N)",
+  "@noteAddHint": {
+    "description": "Timeline bar: tooltip of the note button"
+  },
+  "noteAddTitle": "Add a note",
+  "@noteAddTitle": {
+    "description": "Note dialog title"
+  },
+  "noteEditTitle": "Edit note",
+  "@noteEditTitle": {
+    "description": "Note dialog title, and tooltip of the edit button in the event list"
+  },
+  "noteTime": "Set at {time}",
+  "@noteTime": {
+    "description": "Note dialog: the moment the note belongs to",
+    "placeholders": {
+      "time": {
+        "type": "String"
+      }
+    }
+  },
+  "noteTextLabel": "What happened? (optional)",
+  "@noteTextLabel": {
+    "description": "Note dialog: text field"
+  },
+  "noteTextExample": "e.g. it stuttered here",
+  "@noteTextExample": {
+    "description": "Note dialog: example in the empty text field"
+  },
+  "noteSave": "Save",
+  "@noteSave": {
+    "description": "Note dialog"
+  },
+  "noteDelete": "Delete",
+  "@noteDelete": {
+    "description": "Note dialog"
+  },
+  "noteFailed": "The note could not be saved: {error}",
+  "@noteFailed": {
+    "description": "Shown when the history can't be written",
+    "placeholders": {
+      "error": {
+        "type": "String"
+      }
+    }
+  },
+  "eventKindNote": "Notes",
+  "@eventKindNote": {
+    "description": "Event track: row of the user's notes"
+  },
+  "eventNote": "Note: {text}",
+  "@eventNote": {
+    "description": "A note in the event list and at its marker",
+    "placeholders": {
+      "text": {
+        "type": "String"
+      }
+    }
+  },
+  "eventNoteUntitled": "Marked moment",
+  "@eventNoteUntitled": {
+    "description": "A note without text"
+  },
+  "noteShortcutTitle": "Mark a moment from any program",
+  "@noteShortcutTitle": {
+    "description": "Settings: section of the note shortcut"
+  },
+  "noteShortcutLabel": "Keyboard shortcut",
+  "@noteShortcutLabel": {
+    "description": "Settings: note shortcut"
+  },
+  "noteShortcutHint": "Also works in a full-screen game while GlassTask is running. A short sound confirms it; add the text later in the list of events.",
+  "@noteShortcutHint": {
+    "description": "Settings: note shortcut"
+  },
+  "noteShortcutTaken": "Another program already uses this shortcut. Choose a different one.",
+  "@noteShortcutTaken": {
+    "description": "Settings: note shortcut that could not be registered"
+  },
+  "noteShortcutOff": "Off",
+  "@noteShortcutOff": {
+    "description": "Settings: no note shortcut"
+  },
+  "keysCtrlShift": "Ctrl + Shift + {key}",
+  "@keysCtrlShift": {
+    "description": "A key combination",
+    "placeholders": {
+      "key": {
+        "type": "String"
+      }
+    }
+  },
+  "keysCtrlAlt": "Ctrl + Alt + {key}",
+  "@keysCtrlAlt": {
+    "description": "A key combination",
+    "placeholders": {
+      "key": {
+        "type": "String"
+      }
+    }
+  },
+  "keyPause": "Pause",
+  "@keyPause": {
+    "description": "The Pause key"
+  },
+  "mcpWriteHint": "Reading, and adding notes to GlassTask's history. No program or file is ended, changed or deleted.",
+  "@mcpWriteHint": {
+    "description": "MCP dialog: what read & write allows"
+  },
+  "mcpToolAddNote": "Add a note",
+  "@mcpToolAddNote": {
+    "description": "MCP command"
+  },
+  "mcpToolAddNoteHint": "Puts a note with a time into the history (needs “Read & write”)",
+  "@mcpToolAddNoteHint": {
+    "description": "MCP command"
+  }
 }

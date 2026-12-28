@@ -874,7 +874,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get eventsHint =>
-      'Notable moments in the time span shown: load spikes, programs that started or ended, and background work such as virus scans or updates. They are also marked in the charts. Click one to see what was busy then.';
+      'Notable moments in the time span shown: load spikes, programs that started or ended, background work such as virus scans or updates, and your notes. They are also marked in the charts. Click one to see what was busy then.';
 
   @override
   String get eventsNone => 'Nothing notable in this time span';
@@ -2604,7 +2604,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get mcpWriteLater =>
-      'Commands that change something (end, suspend, priority) come later – each one off until you turn it on, and confirmed in the app every time.';
+      'Commands that act on programs (end, suspend, priority) come later – each one off until you turn it on, and confirmed in the app every time.';
 
   @override
   String get mcpConnectAfter =>
@@ -4028,4 +4028,91 @@ class AppLocalizationsEn extends AppLocalizations {
   String autostartFailed(String message) {
     return 'Couldn\'t be changed: $message';
   }
+
+  @override
+  String get noteAdd => 'Note';
+
+  @override
+  String get noteAddHint =>
+      'Note what just happened, at the moment shown or picked (N)';
+
+  @override
+  String get noteAddTitle => 'Add a note';
+
+  @override
+  String get noteEditTitle => 'Edit note';
+
+  @override
+  String noteTime(String time) {
+    return 'Set at $time';
+  }
+
+  @override
+  String get noteTextLabel => 'What happened? (optional)';
+
+  @override
+  String get noteTextExample => 'e.g. it stuttered here';
+
+  @override
+  String get noteSave => 'Save';
+
+  @override
+  String get noteDelete => 'Delete';
+
+  @override
+  String noteFailed(String error) {
+    return 'The note could not be saved: $error';
+  }
+
+  @override
+  String get eventKindNote => 'Notes';
+
+  @override
+  String eventNote(String text) {
+    return 'Note: $text';
+  }
+
+  @override
+  String get eventNoteUntitled => 'Marked moment';
+
+  @override
+  String get noteShortcutTitle => 'Mark a moment from any program';
+
+  @override
+  String get noteShortcutLabel => 'Keyboard shortcut';
+
+  @override
+  String get noteShortcutHint =>
+      'Also works in a full-screen game while GlassTask is running. A short sound confirms it; add the text later in the list of events.';
+
+  @override
+  String get noteShortcutTaken =>
+      'Another program already uses this shortcut. Choose a different one.';
+
+  @override
+  String get noteShortcutOff => 'Off';
+
+  @override
+  String keysCtrlShift(String key) {
+    return 'Ctrl + Shift + $key';
+  }
+
+  @override
+  String keysCtrlAlt(String key) {
+    return 'Ctrl + Alt + $key';
+  }
+
+  @override
+  String get keyPause => 'Pause';
+
+  @override
+  String get mcpWriteHint =>
+      'Reading, and adding notes to GlassTask\'s history. No program or file is ended, changed or deleted.';
+
+  @override
+  String get mcpToolAddNote => 'Add a note';
+
+  @override
+  String get mcpToolAddNoteHint =>
+      'Puts a note with a time into the history (needs “Read & write”)';
 }

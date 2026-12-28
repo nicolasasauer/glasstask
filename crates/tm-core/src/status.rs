@@ -51,6 +51,8 @@ pub enum EventKind {
     CrashReport,
     BigFile,
     CacheGrew,
+    /// The user's own note: says nothing about load.
+    Note,
 }
 
 impl EventKind {

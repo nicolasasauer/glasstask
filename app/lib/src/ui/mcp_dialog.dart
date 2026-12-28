@@ -15,15 +15,22 @@ Future<void> showMcpDialog(BuildContext context, McpSource source) =>
       builder: (context) => McpDialog(source: source),
     );
 
+/// The commands the access level allows, unless turned off one by one.
+List<String> _available(McpSettingsInfo info) => [
+  ...info.tools,
+  if (info.access == McpAccessLevel.readWrite) ...info.writeTools,
+];
+
 /// One line for the settings: how far assistants may go, and how much.
 String mcpSummary(AppLocalizations l10n, McpSettingsInfo info) {
-  final allowed = info.tools.where((t) => !info.disabled.contains(t)).length;
+  final available = _available(info);
+  final allowed = available.where((t) => !info.disabled.contains(t)).length;
   return switch (info.access) {
     McpAccessLevel.off => l10n.mcpSettingsOff,
-    McpAccessLevel.read => l10n.mcpSettingsOn(allowed, info.tools.length),
+    McpAccessLevel.read => l10n.mcpSettingsOn(allowed, available.length),
     McpAccessLevel.readWrite => l10n.mcpSettingsWrite(
       allowed,
-      info.tools.length,
+      available.length,
     ),
   };
 }
@@ -68,6 +75,7 @@ String mcpSummary(AppLocalizations l10n, McpSettingsInfo info) {
         l10n.mcpToolStorageChanges,
         l10n.mcpToolStorageChangesHint,
       ),
+      'add_note' => (l10n.mcpToolAddNote, l10n.mcpToolAddNoteHint),
       _ => (tool, ''),
     };
 
@@ -100,6 +108,7 @@ class _McpDialogState extends State<McpDialog> {
       access: access ?? _info.access,
       disabled: disabled ?? _info.disabled,
       tools: _info.tools,
+      writeTools: _info.writeTools,
       serverPath: _info.serverPath,
     );
     setState(() {
@@ -139,9 +148,8 @@ class _McpDialogState extends State<McpDialog> {
     final secondary = theme.textTheme.bodySmall?.copyWith(
       color: scheme.onSurfaceVariant,
     );
-    final allowed = _info.tools
-        .where((t) => !_info.disabled.contains(t))
-        .length;
+    final available = _available(_info);
+    final allowed = available.where((t) => !_info.disabled.contains(t)).length;
     final on = _info.access != McpAccessLevel.off;
 
     Widget snippet(String id, String text) => DecoratedBox(
@@ -213,8 +221,6 @@ class _McpDialogState extends State<McpDialog> {
                 ])
                   ButtonSegment(
                     value: level,
-                    // No command changes anything yet.
-                    enabled: level != McpAccessLevel.readWrite,
                     label: Text(
                       label,
                       key: Key('mcp-access-${level.name}'),
@@ -229,7 +235,11 @@ class _McpDialogState extends State<McpDialog> {
             ),
             const SizedBox(height: Space.iconGap),
             Text(
-              on ? l10n.mcpReadHint : l10n.mcpAccessOffHint,
+              switch (_info.access) {
+                McpAccessLevel.off => l10n.mcpAccessOffHint,
+                McpAccessLevel.read => l10n.mcpReadHint,
+                McpAccessLevel.readWrite => l10n.mcpWriteHint,
+              },
               key: const Key('mcp-access-hint'),
               style: secondary,
             ),
@@ -244,11 +254,11 @@ class _McpDialogState extends State<McpDialog> {
               title: Text(l10n.mcpCommands),
               subtitle: Text(
                 on
-                    ? l10n.mcpCommandsCount(allowed, _info.tools.length)
+                    ? l10n.mcpCommandsCount(allowed, available.length)
                     : l10n.mcpSettingsOff,
               ),
               children: [
-                for (final tool in _info.tools)
+                for (final tool in [..._info.tools, ..._info.writeTools])
                   Builder(
                     builder: (context) {
                       final (name, hint) = mcpToolLabel(l10n, tool);
@@ -260,8 +270,12 @@ class _McpDialogState extends State<McpDialog> {
                         ),
                         title: Text(name),
                         subtitle: Text(hint),
-                        value: !_info.disabled.contains(tool),
-                        onChanged: on
+                        // A command that writes is off below that level.
+                        value:
+                            !_info.disabled.contains(tool) &&
+                            (available.contains(tool) ||
+                                _info.tools.contains(tool)),
+                        onChanged: on && available.contains(tool)
                             ? (value) => _toggleTool(tool, value)
                             : null,
                       );

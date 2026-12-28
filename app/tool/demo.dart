@@ -19,6 +19,7 @@ import 'package:a_better_taskmanager/src/model/storage.dart';
 import 'package:a_better_taskmanager/src/model/update_check.dart';
 import 'package:a_better_taskmanager/src/model/window_mode.dart';
 import 'package:a_better_taskmanager/src/model/monitor_controller.dart';
+import 'package:a_better_taskmanager/src/model/note_hotkey.dart';
 import 'package:a_better_taskmanager/src/model/process_actions.dart';
 import 'package:a_better_taskmanager/src/model/process_arrangement.dart';
 import 'package:a_better_taskmanager/src/model/process_icons.dart';
@@ -567,6 +568,7 @@ Future<StreamController<SystemSample>> pumpDemo(
   UpdateChecker Function(AppSettings settings)? updates,
   ProcessIconSource? icons,
   WindowMode? windowMode,
+  NoteHotkey? noteHotkey,
   Duration chartRange = const Duration(minutes: 5),
   int ticksPerSecond = 1,
   int fastSeconds = 0,
@@ -624,6 +626,7 @@ Future<StreamController<SystemSample>> pumpDemo(
         onThemeModeChanged: sources == null ? null : (_) {},
         updateChecker: updates?.call(settings),
         windowMode: windowMode,
+        noteHotkey: noteHotkey,
       ),
     ),
   );
@@ -645,6 +648,10 @@ Future<StreamController<SystemSample>> pumpDemo(
   await tester.pumpAndSettle();
   return stream;
 }
+
+/// The controller of the app [pumpDemo] pumped.
+MonitorController demoController(WidgetTester tester) =>
+    tester.widget<HomeShell>(find.byType(HomeShell)).controller;
 
 /// Stands in for the runner's window code: the mini view makes the test's
 /// window small, the full view gives it back its size.

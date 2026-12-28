@@ -880,7 +880,7 @@ class AppLocalizationsDe extends AppLocalizations {
 
   @override
   String get eventsHint =>
-      'Auffällige Momente im angezeigten Zeitraum: Lastspitzen, gestartete oder beendete Programme und Hintergrundarbeit wie Virenscans oder Updates. Sie sind auch in den Diagrammen markiert. Klicke auf eines, um zu sehen, was damals beschäftigt war.';
+      'Auffällige Momente im angezeigten Zeitraum: Lastspitzen, gestartete oder beendete Programme, Hintergrundarbeit wie Virenscans oder Updates und deine Notizen. Sie sind auch in den Diagrammen markiert. Klicke auf eines, um zu sehen, was damals beschäftigt war.';
 
   @override
   String get eventsNone => 'Nichts Auffälliges in diesem Zeitraum';
@@ -2621,7 +2621,7 @@ class AppLocalizationsDe extends AppLocalizations {
 
   @override
   String get mcpWriteLater =>
-      'Befehle, die etwas ändern (beenden, anhalten, Priorität), kommen später – jeder aus, bis du ihn einschaltest, und jedes Mal in der App bestätigt.';
+      'Befehle, die in Programme eingreifen (beenden, anhalten, Priorität), kommen später – jeder aus, bis du ihn einschaltest, und jedes Mal in der App bestätigt.';
 
   @override
   String get mcpConnectAfter =>
@@ -4050,4 +4050,91 @@ class AppLocalizationsDe extends AppLocalizations {
   String autostartFailed(String message) {
     return 'Ließ sich nicht ändern: $message';
   }
+
+  @override
+  String get noteAdd => 'Notiz';
+
+  @override
+  String get noteAddHint =>
+      'Festhalten, was gerade passiert ist – zum angezeigten oder gewählten Moment (N)';
+
+  @override
+  String get noteAddTitle => 'Notiz hinzufügen';
+
+  @override
+  String get noteEditTitle => 'Notiz bearbeiten';
+
+  @override
+  String noteTime(String time) {
+    return 'Gesetzt um $time';
+  }
+
+  @override
+  String get noteTextLabel => 'Was ist passiert? (optional)';
+
+  @override
+  String get noteTextExample => 'z. B. hier hat es geruckelt';
+
+  @override
+  String get noteSave => 'Speichern';
+
+  @override
+  String get noteDelete => 'Löschen';
+
+  @override
+  String noteFailed(String error) {
+    return 'Die Notiz konnte nicht gespeichert werden: $error';
+  }
+
+  @override
+  String get eventKindNote => 'Notizen';
+
+  @override
+  String eventNote(String text) {
+    return 'Notiz: $text';
+  }
+
+  @override
+  String get eventNoteUntitled => 'Markierter Moment';
+
+  @override
+  String get noteShortcutTitle => 'Moment aus jedem Programm markieren';
+
+  @override
+  String get noteShortcutLabel => 'Tastenkürzel';
+
+  @override
+  String get noteShortcutHint =>
+      'Wirkt auch im Vollbildspiel, solange GlassTask läuft. Ein kurzer Ton bestätigt es; den Text ergänzt du später in der Liste der Ereignisse.';
+
+  @override
+  String get noteShortcutTaken =>
+      'Ein anderes Programm nutzt dieses Kürzel schon. Wähle ein anderes.';
+
+  @override
+  String get noteShortcutOff => 'Aus';
+
+  @override
+  String keysCtrlShift(String key) {
+    return 'Strg + Umschalt + $key';
+  }
+
+  @override
+  String keysCtrlAlt(String key) {
+    return 'Strg + Alt + $key';
+  }
+
+  @override
+  String get keyPause => 'Pause';
+
+  @override
+  String get mcpWriteHint =>
+      'Lesen und Notizen in den Verlauf von GlassTask schreiben. Kein Programm und keine Datei wird beendet, geändert oder gelöscht.';
+
+  @override
+  String get mcpToolAddNote => 'Notiz hinzufügen';
+
+  @override
+  String get mcpToolAddNoteHint =>
+      'Schreibt eine Notiz mit Uhrzeit in den Verlauf (braucht „Lesen & Ändern“)';
 }

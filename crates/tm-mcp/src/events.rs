@@ -3,7 +3,7 @@
 //! events in one folder folded into one entry.
 
 use serde_json::{json, Map, Value};
-use tm_core::history_store::StoredEvent;
+use tm_core::history_store::{StoredEvent, NOTE_KIND};
 
 /// Events this close together with the same content are one.
 const SAME_MS: u64 = 10_000;
@@ -92,13 +92,18 @@ pub fn shape(
     // it, or it was noted twice) is one.
     let mut unique: Vec<StoredEvent> = Vec::with_capacity(list.len());
     for e in list {
-        let duplicate = unique
-            .iter()
-            .rev()
-            .take_while(|u| e.timestamp_ms - u.timestamp_ms <= SAME_MS)
-            .any(|u| {
-                u.kind == e.kind && u.process == e.process && u.pid == e.pid && u.detail == e.detail
-            });
+        // Notes never are: two marks set in a row are two moments.
+        let duplicate = e.kind != NOTE_KIND
+            && unique
+                .iter()
+                .rev()
+                .take_while(|u| e.timestamp_ms - u.timestamp_ms <= SAME_MS)
+                .any(|u| {
+                    u.kind == e.kind
+                        && u.process == e.process
+                        && u.pid == e.pid
+                        && u.detail == e.detail
+                });
         if !duplicate {
             unique.push(e);
         }
@@ -213,6 +218,12 @@ pub fn shape(
                     );
                 }
             }
+            // A mark without text stays without.
+            NOTE_KIND => {
+                if let Some(text) = &e.detail {
+                    m.insert("text".into(), json!(text));
+                }
+            }
             "diskBusy" => {
                 if let Some(d) = &e.detail {
                     drive_fields(&mut m, d);
@@ -320,6 +331,21 @@ mod tests {
         assert_eq!(out[3]["kind"], "cpu_spike");
         assert!(out[3]["cause"].as_str().unwrap().contains("protected"));
         assert!(out.iter().all(|e| e.get("detail").is_none()));
+    }
+
+    #[test]
+    fn notes_keep_their_text_and_are_never_duplicates() {
+        let list = vec![
+            ev(1000, "note", "entered the snow area"),
+            ev(4000, "note", ""),
+            ev(6000, "note", ""),
+        ];
+        let out = shape(list, &opts(), 10_000, &iso, &|_| None);
+        assert_eq!(out.len(), 3);
+        assert_eq!(out[0]["kind"], "note");
+        assert!(out[0].get("text").is_none());
+        assert_eq!(out[2]["text"], "entered the snow area");
+        assert!(out[2].get("detail").is_none());
     }
 
     #[test]

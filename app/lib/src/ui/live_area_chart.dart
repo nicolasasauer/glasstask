@@ -55,6 +55,7 @@ class LiveAreaChart extends StatefulWidget {
     this.selectedMs,
     this.onSelect,
     this.markers = const [],
+    this.noteMarkers = const [],
     this.highlightedMarkers = const [],
     this.pointedMs,
     this.markerLabel,
@@ -138,6 +139,10 @@ class LiveAreaChart extends StatefulWidget {
 
   /// Timestamps of events, drawn as thin dashed lines.
   final List<int> markers;
+
+  /// Those of [markers] that are the user's notes: drawn in the accent
+  /// colour, with a flag at the top.
+  final List<int> noteMarkers;
 
   /// Timestamps of the events to point out (e.g. those of the event track's
   /// row under the pointer), drawn solid and stronger than [markers].
@@ -669,8 +674,15 @@ class _LiveAreaChartState extends State<LiveAreaChart> {
                             ? null
                             : geometry.xFor(widget.selectedMs!),
                         markerXs: [
-                          for (final ms in widget.markers) geometry.xFor(ms),
+                          for (final ms in widget.markers)
+                            if (!widget.noteMarkers.contains(ms))
+                              geometry.xFor(ms),
                         ],
+                        noteXs: [
+                          for (final ms in widget.noteMarkers)
+                            geometry.xFor(ms),
+                        ],
+                        noteColor: Theme.of(context).colorScheme.primary,
                         highlightXs: [
                           for (final ms in widget.highlightedMarkers)
                             geometry.xFor(ms),
@@ -885,6 +897,8 @@ class _AreaChartPainter extends CustomPainter {
     required this.dragSpan,
     required this.selectedX,
     required this.markerXs,
+    required this.noteXs,
+    required this.noteColor,
     required this.highlightXs,
     required this.startLabel,
     required this.endLabel,
@@ -911,6 +925,8 @@ class _AreaChartPainter extends CustomPainter {
   final (double, double)? dragSpan;
   final double? selectedX;
   final List<double> markerXs;
+  final List<double> noteXs;
+  final Color noteColor;
   final List<double> highlightXs;
   final String startLabel;
   final String endLabel;
@@ -989,6 +1005,30 @@ class _AreaChartPainter extends CustomPainter {
         markerPaint..style = PaintingStyle.fill,
       );
       markerPaint.style = PaintingStyle.stroke;
+    }
+    // The user's own notes: a flag on a pole, told from the events by
+    // shape as well as colour.
+    final notePole = Paint()
+      ..color = noteColor
+      ..strokeWidth = 1.5;
+    final noteFlag = Paint()..color = noteColor;
+    for (final x in noteXs) {
+      if (x < plot.left || x > plot.right) continue;
+      canvas.drawLine(
+        Offset(x, plot.top - 5),
+        Offset(x, plot.bottom),
+        notePole,
+      );
+      // At the right edge the flag flies to the left, inside the chart.
+      final to = x + 10 > plot.right ? -9.0 : 9.0;
+      canvas.drawPath(
+        Path()
+          ..moveTo(x, plot.top - 5)
+          ..lineTo(x + to, plot.top - 1.5)
+          ..lineTo(x, plot.top + 2)
+          ..close(),
+        noteFlag,
+      );
     }
     // Pointed-out events (a row of the event track under the pointer):
     // solid, in the text colour, so they stand out from the dashed ones.
@@ -1390,6 +1430,8 @@ class _AreaChartPainter extends CustomPainter {
       old.dragSpan != dragSpan ||
       old.selectedX != selectedX ||
       !listEquals(old.markerXs, markerXs) ||
+      !listEquals(old.noteXs, noteXs) ||
+      old.noteColor != noteColor ||
       !listEquals(old.highlightXs, highlightXs) ||
       old.geometry.newestMs != geometry.newestMs ||
       old.geometry.window != geometry.window ||

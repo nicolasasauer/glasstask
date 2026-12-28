@@ -106,6 +106,67 @@ pub fn record_history_events(events: Vec<HistoryEvent>) {
     }
 }
 
+impl From<StoredEvent> for HistoryEvent {
+    fn from(e: StoredEvent) -> Self {
+        Self {
+            timestamp_ms: i64_of(e.timestamp_ms),
+            kind: e.kind,
+            process: e.process,
+            pid: e.pid,
+            percent: e.percent,
+            detail: e.detail,
+        }
+    }
+}
+
+/// Runs `f` on the app's own history, without the detour through the
+/// writer's queue (and without making it write what it still holds).
+fn with_notes<T>(
+    f: impl FnOnce(&mut HistoryStore) -> Result<T, tm_core::history_store::HistoryError>,
+) -> anyhow::Result<T> {
+    let mut reader = READER
+        .lock()
+        .map_err(|_| anyhow::anyhow!("history unavailable"))?;
+    let store = reader
+        .as_mut()
+        .ok_or_else(|| anyhow::anyhow!("no history open"))?;
+    Ok(f(store)?)
+}
+
+/// Adds a note at `timestamp_ms` (a moment later if there is one already);
+/// without text it is a bare mark. Returns the note as it was stored.
+pub fn add_history_note(timestamp_ms: i64, text: String) -> anyhow::Result<HistoryEvent> {
+    Ok(with_notes(|s| s.add_note(u64_of(timestamp_ms), &text))?.into())
+}
+
+/// Changes the text of the note at `timestamp_ms`; `false` if it is gone.
+pub fn set_history_note(timestamp_ms: i64, text: String) -> anyhow::Result<bool> {
+    with_notes(|s| s.set_note(u64_of(timestamp_ms), &text))
+}
+
+/// Deletes the note at `timestamp_ms`; `false` if it is gone already.
+pub fn delete_history_note(timestamp_ms: i64) -> anyhow::Result<bool> {
+    with_notes(|s| s.delete_note(u64_of(timestamp_ms)))
+}
+
+/// Up to where [`take_history_notes`] has looked; `None` until it is asked
+/// for the first time.
+static NOTES_SEEN: Mutex<Option<i64>> = Mutex::new(None);
+
+/// The notes added since the last call, such as an assistant's (written by
+/// the MCP server, another program). The first call returns none.
+pub fn take_history_notes() -> anyhow::Result<Vec<HistoryEvent>> {
+    let mut seen = NOTES_SEEN
+        .lock()
+        .map_err(|_| anyhow::anyhow!("history unavailable"))?;
+    let (notes, mark) = with_notes(|s| match *seen {
+        Some(mark) => s.notes_since(mark),
+        None => Ok((Vec::new(), s.event_mark()?)),
+    })?;
+    *seen = Some(mark);
+    Ok(notes.into_iter().map(Into::into).collect())
+}
+
 /// Hands a sample to the history writer, if one is open; never blocks.
 pub(crate) fn record_sample(snapshot: &SystemSnapshot) {
     if let Some(r) = recorder() {
@@ -505,17 +566,7 @@ pub fn history_events(from_ms: i64, to_ms: i64) -> anyhow::Result<Vec<HistoryEve
             .map(|a| a.to_event()),
     );
     events.sort_by_key(|e| e.timestamp_ms);
-    Ok(events
-        .into_iter()
-        .map(|e| HistoryEvent {
-            timestamp_ms: i64_of(e.timestamp_ms),
-            kind: e.kind,
-            process: e.process,
-            pid: e.pid,
-            percent: e.percent,
-            detail: e.detail,
-        })
-        .collect())
+    Ok(events.into_iter().map(Into::into).collect())
 }
 
 /// The file events the background service noted between `from` and `to`.

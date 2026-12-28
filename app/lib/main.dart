@@ -18,6 +18,8 @@ import 'src/model/history.dart';
 import 'src/model/app_color_slots.dart';
 import 'src/model/mcp.dart';
 import 'src/model/monitor_controller.dart';
+import 'src/model/note_hotkey.dart';
+import 'src/model/notes.dart';
 import 'src/model/update_check.dart';
 import 'src/model/window_mode.dart';
 import 'src/ui/about.dart' show repositoryUrl;
@@ -159,6 +161,11 @@ class _TaskManagerAppState extends State<TaskManagerApp> {
   );
   Timer? _updateTimer;
 
+  /// Only the Windows runner can take keys while a game has the focus.
+  final NoteHotkey? _noteHotkey = Platform.isWindows
+      ? NativeNoteHotkey()
+      : null;
+
   @override
   void initState() {
     super.initState();
@@ -177,6 +184,13 @@ class _TaskManagerAppState extends State<TaskManagerApp> {
       // One check at a time (a saturated disk can make one slow), and a
       // failed check only skips this round.
       var busy = false;
+      final notes = switch (widget.history) {
+        final history? when history.error == null => Notes(
+          history,
+          _controller,
+        ),
+        _ => null,
+      };
       _fileTimer = Timer.periodic(const Duration(seconds: 3), (_) async {
         if (busy) return;
         busy = true;
@@ -185,6 +199,11 @@ class _TaskManagerAppState extends State<TaskManagerApp> {
           if (mounted) _controller.addEvents(found);
         } catch (e) {
           debugPrint('File activity: $e');
+        }
+        try {
+          if (mounted) await notes?.refresh();
+        } catch (e) {
+          debugPrint('Notes: $e');
         } finally {
           busy = false;
         }
@@ -248,6 +267,7 @@ class _TaskManagerAppState extends State<TaskManagerApp> {
           windowMode: Platform.isWindows || Platform.isLinux
               ? const NativeWindowMode()
               : null,
+          noteHotkey: _noteHotkey,
         ),
       ),
     );

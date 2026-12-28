@@ -142,8 +142,9 @@ One row per device and span, oldest first.
 ### Events (`events`)
 
 One row per event of the timeline: `time_utc`, `timestamp_ms`, `kind` (e.g. `cpuSpike`, `diskBusy`, `swapGrew`,
-`bigFile`), `process`, `pid`, `percent` (CPU of a spike, active time of a busy drive), `drive`, `bytes` (swap growth,
-file or folder size), `process_bytes` (the process's share of a swap growth) and `path`.
+`bigFile`, `note`), `process`, `pid`, `percent` (CPU of a spike, active time of a busy drive), `drive`, `bytes` (swap growth,
+file or folder size), `process_bytes` (the process's share of a swap growth), `path` and
+`text` (what you or an assistant wrote in a note; empty for a moment marked without text).
 
 ## Implementation
 

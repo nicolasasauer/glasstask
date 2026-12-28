@@ -35,6 +35,9 @@ class McpSettingsInfo {
   /// All reading commands, in the order to list them.
   final List<String> tools;
 
+  /// The commands that change something, listed after them.
+  final List<String> writeTools;
+
   /// The server program shipped next to the app, if this build has one.
   final String? serverPath;
 
@@ -42,6 +45,7 @@ class McpSettingsInfo {
     required this.access,
     required this.disabled,
     required this.tools,
+    required this.writeTools,
     this.serverPath,
   });
 
@@ -50,6 +54,7 @@ class McpSettingsInfo {
       access.hashCode ^
       disabled.hashCode ^
       tools.hashCode ^
+      writeTools.hashCode ^
       serverPath.hashCode;
 
   @override
@@ -60,5 +65,6 @@ class McpSettingsInfo {
           access == other.access &&
           disabled == other.disabled &&
           tools == other.tools &&
+          writeTools == other.writeTools &&
           serverPath == other.serverPath;
 }

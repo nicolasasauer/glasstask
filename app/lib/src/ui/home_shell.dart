@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:package_info_plus/package_info_plus.dart';
@@ -13,6 +15,8 @@ import '../model/connections.dart';
 import '../model/file_locks.dart';
 import '../model/history.dart';
 import '../model/monitor_controller.dart';
+import '../model/note_hotkey.dart';
+import '../model/notes.dart';
 import '../model/process_actions.dart';
 import '../model/process_icons.dart';
 import '../model/services.dart';
@@ -71,6 +75,7 @@ class HomeShell extends StatefulWidget {
     this.packageInfo = PackageInfo.fromPlatform,
     this.updateChecker,
     this.windowMode,
+    this.noteHotkey,
   });
 
   final MonitorController controller;
@@ -112,6 +117,10 @@ class HomeShell extends StatefulWidget {
   /// Switches the window to the mini view and back; `null` where the app
   /// can't change its own window (phones, tests).
   final WindowMode? windowMode;
+
+  /// Marks a moment by a key combination while another program has the
+  /// focus; `null` where the app can't (all but Windows).
+  final NoteHotkey? noteHotkey;
 
   /// Name and version of this build, for the About dialog.
   final Future<PackageInfo> Function() packageInfo;
@@ -157,6 +166,48 @@ class _HomeShellState extends State<HomeShell> {
     compared.addListener(_storeCompared);
     widget.controller.processes.addListener(_readIcons);
     widget.controller.processes.addListener(_noteDailyScan);
+    widget.noteHotkey?.onPressed = _markMoment;
+    if (_settings.noteShortcut != NoteShortcut.off) {
+      unawaited(_useNoteShortcut(_settings.noteShortcut));
+    }
+  }
+
+  /// Another program has the chosen combination, so it doesn't work here.
+  bool _noteShortcutTaken = false;
+
+  /// Takes [shortcut] for marking a moment; `false` if it can't be had.
+  Future<bool> _useNoteShortcut(NoteShortcut shortcut) async {
+    final hotkey = widget.noteHotkey;
+    if (hotkey == null) return false;
+    var ok = false;
+    try {
+      ok = await hotkey.register(shortcut);
+    } catch (e) {
+      debugPrint('Note shortcut: $e');
+    }
+    _noteShortcutTaken = !ok;
+    return ok;
+  }
+
+  /// Marks the moment the keys were pressed, without a text: nothing may
+  /// come up over a game. The text can be added later in the event list.
+  Future<void> _markMoment(Duration ago) async {
+    final at = DateTime.now().subtract(ago).millisecondsSinceEpoch;
+    final history = widget.history;
+    var saved = false;
+    try {
+      if (history != null && history.error == null) {
+        await Notes(history, widget.controller).add(at);
+        saved = true;
+      }
+    } catch (e) {
+      debugPrint('Note: $e');
+    }
+    try {
+      await widget.noteHotkey?.confirm(saved: saved);
+    } catch (e) {
+      debugPrint('Note sound: $e');
+    }
   }
 
   /// Notes the daily analysis once per process list, so the disk charts
@@ -267,6 +318,7 @@ class _HomeShellState extends State<HomeShell> {
 
   @override
   void dispose() {
+    widget.noteHotkey?.onPressed = null;
     widget.controller.comparedApps.removeListener(_storeCompared);
     widget.controller.processes.removeListener(_readIcons);
     widget.controller.processes.removeListener(_noteDailyScan);
@@ -305,6 +357,14 @@ class _HomeShellState extends State<HomeShell> {
       },
       onUpdateCheck: (on) => _settings.updateCheck = on,
       autostart: widget.autostartSource,
+      noteShortcut: widget.noteHotkey == null || history.error != null
+          ? null
+          : _settings.noteShortcut,
+      noteShortcutTaken: _noteShortcutTaken,
+      onNoteShortcut: (shortcut) {
+        _settings.noteShortcut = shortcut;
+        return _useNoteShortcut(shortcut);
+      },
     );
     if (chosen == null) return;
     _settings.historyRetention = chosen;
@@ -352,6 +412,17 @@ class _HomeShellState extends State<HomeShell> {
         focused == _rootFocus &&
         _page == 0) {
       _dashboard.currentState?.togglePause();
+      return KeyEventResult.handled;
+    }
+    // N: a note for the moment pointed at, picked or now.
+    if (event.logicalKey == LogicalKeyboardKey.keyN &&
+        focused == _rootFocus &&
+        _page == 0 &&
+        !_mini &&
+        !HardwareKeyboard.instance.isControlPressed &&
+        !HardwareKeyboard.instance.isAltPressed &&
+        !HardwareKeyboard.instance.isMetaPressed) {
+      _dashboard.currentState?.addNote();
       return KeyEventResult.handled;
     }
     // Escape closes the busiest processes of a moment on the overview.

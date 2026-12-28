@@ -55,6 +55,9 @@ Windows and Linux, no admin rights needed:
   zoom (drag or Ctrl + wheel), pause (the charts also hold still while the mouse is on one) and a timeline that scrolls back through the stored history.
 - Click any moment to see which processes were busiest then; events mark CPU spikes, busy drives,
   swapping, swap growth, crashes and typical background work (antivirus, updates, indexing).
+- Your own notes on the timeline ("it stuttered here"): with the *Note* button or the N key, on Windows with a
+  keyboard shortcut that also works in a full-screen game (off until you choose one in the settings), or by an
+  AI assistant.
 - Process list, tree and per-app groups with icons, a frozen order while you point at it, end process
   (tree) and priority.
 - Details of a process (double-click or Enter): command line, owner, parent, threads, who published and
@@ -65,7 +68,7 @@ Windows and Linux, no admin rights needed:
 - Who is locking a file, startup programs, services, a storage analyser with cleanup suggestions that
   remembers earlier analyses and shows which folders grew since (caches marked).
 - A page that says what works on this computer and what the optional background service adds.
-- An optional MCP server, so an AI assistant can read what the computer is doing (see [below](#ai-assistants-mcp)).
+- An optional MCP server, so an AI assistant can read what the computer is doing and add notes to the timeline (see [below](#ai-assistants-mcp)).
 - Optionally starts with Windows (or at sign-in on Linux), minimised to the taskbar.
 - Light and dark theme (following Windows or chosen), English and German, layouts from phone to wide screen.
 
@@ -75,7 +78,7 @@ Windows and Linux, no admin rights needed:
 |---|---|
 | `crates/tm-core/` | Rust core: metric collection, history, data model – UI-independent |
 | `crates/tm-agent/` | Optional background service: records the history while the app is closed |
-| `crates/tm-mcp/` | Optional MCP server: lets an AI assistant read what the computer is doing |
+| `crates/tm-mcp/` | Optional MCP server: lets an AI assistant read what the computer is doing and add notes to its history |
 | `app/` | Flutter app (Windows, Linux, macOS, Android) |
 | `app/rust/` | Bridge crate `tm_bridge`: exposes `tm-core` to Dart via `flutter_rust_bridge` |
 | `app/lib/src/rust/` | Generated Dart bindings (do not edit by hand) |
@@ -124,22 +127,27 @@ An AI assistant on the same computer – Claude Desktop, Claude Code or any othe
 [MCP](https://modelcontextprotocol.io) client – can ask the task manager what is going on: "Why was my PC slow ten
 minutes ago?", "What is using the network?", "Which program keeps this file open?", "What fills my drive?". The optional server `tm-mcp`
 ships next to the app in the Windows zip, the Linux archive and the macOS app; the Windows app package (MSIX) has it
-as the command `tm-mcp`. It needs no administrator rights and **only reads** – system overview, processes and their details, connections, the history with its events, file
+as the command `tm-mcp`. It needs no administrator rights. With the access level *Read* it **only reads** – system overview, processes and their details, connections, the history with its events, file
 users, startup programs, services and the storage analyses (how full each drive is, the folder tree of the last
 analysis level by level, and what grew between analyses) – and changes nothing.
 
 It is **off until you allow it**: in the app, *Settings → AI assistants (MCP)* sets what assistants may do – *Off*,
-*Read* or later *Read & write* (changing commands, each confirmed in the app) –, turns single commands off, and has
-the configuration to copy, for example:
+*Read* or *Read & write* –, turns single commands off, and has the configuration to copy, for example:
 
 ```json
 { "mcpServers": { "glasstask": { "command": "C:\\Program Files\\a-better-taskmanager\\tm-mcp.exe" } } }
 ```
 
-or for Claude Code: `claude mcp add glasstask -- /path/to/tm-mcp`. What a command reads goes to the AI
+or for Claude Code: `claude mcp add glasstask -- /path/to/tm-mcp`.
+
+*Read & write* adds one command, `add_note`: it writes a short note into GlassTask's own history, for now or for some
+seconds ago ("entered the snow area"), and the app shows it as a flag in the charts. It touches no program and no
+file of yours. Commands that act on programs (end, suspend, priority) come later, each confirmed in the app.
+
+What a command reads goes to the AI
 service the assistant uses; turn off what it shouldn't see. The history is read from where the app keeps it, so it
 is there once the app has run. With the Store app, give `tm-mcp` itself as the command – no `cmd /c` around it.
-Several assistants may run it at the same time: it only reads.
+Several assistants may run it at the same time.
 
 ## macOS
 

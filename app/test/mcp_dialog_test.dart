@@ -48,6 +48,7 @@ class FakeMcp implements McpSource {
     access: access,
     disabled: [...disabled],
     tools: _tools,
+    writeTools: const ['add_note'],
     serverPath: serverPath,
   );
 
@@ -106,11 +107,13 @@ void main() {
     await tester.pumpAndSettle();
     expect(mcp.access, McpAccessLevel.read);
 
-    // Nothing changes anything yet: writing can't be chosen.
+    // Writing adds the command for notes, and says what it may do.
     await tester.tap(find.byKey(const Key('mcp-access-readWrite')));
     await tester.pumpAndSettle();
-    expect(mcp.access, McpAccessLevel.read);
-    expect(mcp.saves, 2);
+    expect(mcp.access, McpAccessLevel.readWrite);
+    expect(mcp.saves, 3);
+    expect(find.text('14 of 14 allowed'), findsOneWidget);
+    expect(find.textContaining('adding notes'), findsOneWidget);
   });
 
   testWidgets('off until allowed, with no setup to copy', (tester) async {
@@ -149,6 +152,27 @@ void main() {
     await tester.pumpAndSettle();
     final tile = tester.widget<SwitchListTile>(details);
     expect(tile.onChanged, isNull);
+  });
+
+  testWidgets('the command for notes needs "read & write"', (tester) async {
+    final mcp = FakeMcp();
+    await openDialog(tester, mcp);
+    await tester.tap(find.byKey(const Key('mcp-commands')));
+    await tester.pumpAndSettle();
+    final tile = find.byKey(const Key('mcp-tool-add_note'));
+    SwitchListTile widget() => tester.widget<SwitchListTile>(tile);
+    expect(widget().value, isFalse);
+    expect(widget().onChanged, isNull);
+
+    final write = find.byKey(const Key('mcp-access-readWrite'));
+    await tester.ensureVisible(write);
+    await tester.tap(write);
+    await tester.pumpAndSettle();
+    expect(widget().value, isTrue);
+    await tester.ensureVisible(tile);
+    await tester.tap(tile);
+    await tester.pumpAndSettle();
+    expect(mcp.disabled, ['add_note']);
   });
 
   testWidgets('offers the configuration to copy, with the server path', (

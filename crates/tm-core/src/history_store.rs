@@ -449,6 +449,27 @@ pub struct StoredEvent {
     pub detail: Option<String>,
 }
 
+/// Kind of a [`StoredEvent`] that is a note of the user's (or of an
+/// assistant), with its text in `detail` (none for a bare mark). A note is
+/// named by its time: no two notes share a millisecond.
+pub const NOTE_KIND: &str = "note";
+
+/// Longest text of a note, in characters.
+pub const NOTE_MAX_CHARS: usize = 300;
+
+/// A note's text as it is kept: one line, trimmed, at most
+/// [`NOTE_MAX_CHARS`] long; `None` if nothing is left.
+pub fn note_text(text: &str) -> Option<String> {
+    let line = text
+        .split(|c: char| c.is_whitespace() || c.is_control())
+        .filter(|w| !w.is_empty())
+        .collect::<Vec<_>>()
+        .join(" ");
+    let cut: String = line.chars().take(NOTE_MAX_CHARS).collect();
+    let cut = cut.trim_end();
+    (!cut.is_empty()).then(|| cut.to_owned())
+}
+
 /// System totals over a span of time: the average and the maximum (so short
 /// spikes stay visible after downsampling).
 #[derive(Debug, Clone, PartialEq)]
@@ -884,6 +905,27 @@ impl HistoryStore {
             has_net,
             has_devices,
             has_rest,
+        })
+    }
+
+    /// Opens an existing database to add notes to it, as the MCP server
+    /// does beside the running app: never creates, upgrades or replaces it.
+    pub fn open_for_notes(dir: &Path) -> Result<Self> {
+        let path = dir.join(DATABASE_FILE);
+        let conn = Connection::open_with_flags(
+            &path,
+            OpenFlags::SQLITE_OPEN_READ_WRITE | OpenFlags::SQLITE_OPEN_NO_MUTEX,
+        )?;
+        conn.busy_timeout(Duration::from_secs(2))?;
+        conn.query_row("SELECT COUNT(*) FROM events WHERE ts < 0", [], |_| Ok(()))?;
+        Ok(Self {
+            conn,
+            path: Some(path),
+            retention: Retention::default(),
+            has_swap: false,
+            has_net: false,
+            has_devices: false,
+            has_rest: false,
         })
     }
 
@@ -1594,6 +1636,90 @@ impl HistoryStore {
             })
         })?;
         Ok(rows.collect::<rusqlite::Result<_>>()?)
+    }
+}
+
+/// Notes (see [`NOTE_KIND`]).
+impl HistoryStore {
+    /// Adds a note at `ts_ms`, or right after the notes already there;
+    /// returns it with the time it got.
+    pub fn add_note(&mut self, ts_ms: u64, text: &str) -> Result<StoredEvent> {
+        // Immediate: the app and the MCP server may add at the same time.
+        let tx = self
+            .conn
+            .transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
+        let mut ts = i64_of(ts_ms);
+        while tx.query_row(
+            "SELECT EXISTS (SELECT 1 FROM events WHERE ts = ?1 AND kind = ?2)",
+            params![ts, NOTE_KIND],
+            |r| r.get::<_, bool>(0),
+        )? {
+            ts += 1;
+        }
+        let detail = note_text(text);
+        tx.execute(
+            "INSERT INTO events (ts, kind, detail) VALUES (?1, ?2, ?3)",
+            params![ts, NOTE_KIND, detail],
+        )?;
+        tx.commit()?;
+        Ok(StoredEvent {
+            timestamp_ms: u64_of(ts),
+            kind: NOTE_KIND.into(),
+            process: None,
+            pid: None,
+            percent: None,
+            detail,
+        })
+    }
+
+    /// Changes the text of the note at `ts_ms`; `false` if there is none.
+    pub fn set_note(&self, ts_ms: u64, text: &str) -> Result<bool> {
+        Ok(self.conn.execute(
+            "UPDATE events SET detail = ?3 WHERE ts = ?1 AND kind = ?2",
+            params![i64_of(ts_ms), NOTE_KIND, note_text(text)],
+        )? > 0)
+    }
+
+    /// Deletes the note at `ts_ms`; `false` if there is none.
+    pub fn delete_note(&self, ts_ms: u64) -> Result<bool> {
+        Ok(self.conn.execute(
+            "DELETE FROM events WHERE ts = ?1 AND kind = ?2",
+            params![i64_of(ts_ms), NOTE_KIND],
+        )? > 0)
+    }
+
+    /// Where the events end now, for [`HistoryStore::notes_since`].
+    pub fn event_mark(&self) -> Result<i64> {
+        Ok(self
+            .conn
+            .query_row("SELECT IFNULL(MAX(rowid), 0) FROM events", [], |r| r.get(0))?)
+    }
+
+    /// The notes added after `mark`, whoever added them, and the new mark.
+    /// Reads only the rows added since, so it can be asked every few
+    /// seconds.
+    pub fn notes_since(&self, mark: i64) -> Result<(Vec<StoredEvent>, i64)> {
+        let end = self.event_mark()?;
+        if end == mark {
+            return Ok((Vec::new(), mark));
+        }
+        // The history was emptied since: its rows count from the start.
+        let mark = if end < mark { 0 } else { mark };
+        let mut stmt = self.conn.prepare_cached(
+            "SELECT ts, detail FROM events
+             WHERE rowid > ?1 AND rowid <= ?2 AND kind = ?3 ORDER BY ts",
+        )?;
+        let rows = stmt.query_map(params![mark, end, NOTE_KIND], |r| {
+            Ok(StoredEvent {
+                timestamp_ms: u64_of(r.get(0)?),
+                kind: NOTE_KIND.into(),
+                process: None,
+                pid: None,
+                percent: None,
+                detail: r.get(1)?,
+            })
+        })?;
+        Ok((rows.collect::<rusqlite::Result<_>>()?, end))
     }
 }
 
@@ -2976,6 +3102,75 @@ mod tests {
         assert!(store.events(6000, 10_000).unwrap().is_empty());
         store.clear().unwrap();
         assert!(store.events(0, 10_000).unwrap().is_empty());
+    }
+
+    #[test]
+    fn notes_are_added_changed_and_deleted() {
+        let mut store = HistoryStore::open_in_memory(Retention::default()).unwrap();
+        let a = store.add_note(1000, "  entered the\nsnow area ").unwrap();
+        assert_eq!(a.detail.as_deref(), Some("entered the snow area"));
+        // A bare mark in the same millisecond: the next one is taken.
+        let b = store.add_note(1000, " ").unwrap();
+        assert_eq!((b.timestamp_ms, b.detail.clone()), (1001, None));
+        assert_eq!(store.events(0, 2000).unwrap(), [a, b]);
+
+        assert!(store.set_note(1001, "stutter").unwrap());
+        assert!(!store.set_note(5, "nothing there").unwrap());
+        assert!(store.delete_note(1000).unwrap());
+        assert!(!store.delete_note(1000).unwrap());
+        let left = store.events(0, 2000).unwrap();
+        assert_eq!(left.len(), 1);
+        assert_eq!(left[0].detail.as_deref(), Some("stutter"));
+    }
+
+    #[test]
+    fn changing_notes_leaves_other_events_alone() {
+        let mut store = HistoryStore::open_in_memory(Retention::default()).unwrap();
+        let spike = StoredEvent {
+            timestamp_ms: 1000,
+            kind: "cpuSpike".into(),
+            process: None,
+            pid: None,
+            percent: Some(99.0),
+            detail: None,
+        };
+        store.record_events(std::slice::from_ref(&spike)).unwrap();
+        assert!(!store.set_note(1000, "x").unwrap());
+        assert!(!store.delete_note(1000).unwrap());
+        assert_eq!(store.events(0, 2000).unwrap(), [spike]);
+    }
+
+    #[test]
+    fn a_notes_text_is_one_line_of_limited_length() {
+        assert_eq!(note_text(" \t\n"), None);
+        assert_eq!(note_text("a\u{0}b\r\nc").as_deref(), Some("a b c"));
+        let long = note_text(&"ä".repeat(NOTE_MAX_CHARS + 50)).unwrap();
+        assert_eq!(long.chars().count(), NOTE_MAX_CHARS);
+    }
+
+    /// The MCP server adds a note while the app has the history open; the
+    /// app finds it, also after the history was emptied.
+    #[test]
+    fn notes_of_another_program_are_found() {
+        let dir = tempfile::tempdir().unwrap();
+        assert!(HistoryStore::open_for_notes(dir.path()).is_err());
+        assert!(!dir.path().join(DATABASE_FILE).exists(), "never created");
+
+        let mut app = HistoryStore::open(dir.path(), Retention::default()).unwrap();
+        app.add_note(500, "before").unwrap();
+        let mark = app.event_mark().unwrap();
+        let mut other = HistoryStore::open_for_notes(dir.path()).unwrap();
+        other.add_note(1000, "from outside").unwrap();
+        let (found, mark) = app.notes_since(mark).unwrap();
+        assert_eq!(found.len(), 1);
+        assert_eq!(found[0].detail.as_deref(), Some("from outside"));
+        assert_eq!(app.notes_since(mark).unwrap(), (vec![], mark));
+
+        app.clear().unwrap();
+        other.add_note(2000, "afterwards").unwrap();
+        let (found, _) = app.notes_since(mark).unwrap();
+        assert_eq!(found.len(), 1);
+        assert_eq!(found[0].timestamp_ms, 2000);
     }
 
     #[test]
