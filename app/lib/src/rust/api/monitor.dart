@@ -380,6 +380,12 @@ class ProcessSample {
   final PlatformInt64? gpuDedicatedBytes;
   final PlatformInt64? gpuSharedBytes;
 
+  /// Load of the busiest thread, percent of **one** logical processor,
+  /// 0–100: near 100, that thread holds the program back even where
+  /// `cpu_percent` is low. `None` where unknown (macOS; on Linux also
+  /// for processes that use next to no CPU).
+  final double? busiestThreadPercent;
+
   const ProcessSample({
     required this.pid,
     this.parentPid,
@@ -396,6 +402,7 @@ class ProcessSample {
     this.netSentBytesPerSec,
     this.gpuDedicatedBytes,
     this.gpuSharedBytes,
+    this.busiestThreadPercent,
   });
 
   @override
@@ -414,7 +421,8 @@ class ProcessSample {
       netReceivedBytesPerSec.hashCode ^
       netSentBytesPerSec.hashCode ^
       gpuDedicatedBytes.hashCode ^
-      gpuSharedBytes.hashCode;
+      gpuSharedBytes.hashCode ^
+      busiestThreadPercent.hashCode;
 
   @override
   bool operator ==(Object other) =>
@@ -435,7 +443,8 @@ class ProcessSample {
           netReceivedBytesPerSec == other.netReceivedBytesPerSec &&
           netSentBytesPerSec == other.netSentBytesPerSec &&
           gpuDedicatedBytes == other.gpuDedicatedBytes &&
-          gpuSharedBytes == other.gpuSharedBytes;
+          gpuSharedBytes == other.gpuSharedBytes &&
+          busiestThreadPercent == other.busiestThreadPercent;
 }
 
 /// Where a temperature is measured.

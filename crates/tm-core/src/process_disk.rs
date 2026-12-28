@@ -27,7 +27,7 @@ use std::collections::HashMap;
 use std::path::Path;
 use std::time::Instant;
 
-use crate::nt_process::Threads;
+use crate::thread_load::Threads;
 
 /// Bytes per second per process, averaged since the previous reading.
 #[derive(Debug, Clone, Default, PartialEq)]
@@ -82,10 +82,10 @@ impl ProcessDiskReader {
 fn per_process(counted: Counted, now: &Threads, before: &Threads) -> HashMap<u32, (u64, u64)> {
     let mut out: HashMap<u32, (u64, u64)> = HashMap::new();
     for (tid, (read, written)) in counted {
-        let Some(&pid) = now.get(&tid).or_else(|| before.get(&tid)) else {
+        let Some(thread) = now.get(&tid).or_else(|| before.get(&tid)) else {
             continue;
         };
-        let e = out.entry(pid).or_default();
+        let e = out.entry(thread.pid).or_default();
         e.0 += read;
         e.1 += written;
     }
@@ -399,8 +399,13 @@ mod tests {
     #[test]
     fn threads_are_added_up_per_process_and_ended_ones_found_in_the_last_list() {
         let counted = Counted::from([(11, (100, 0)), (12, (0, 50)), (21, (7, 7)), (99, (1, 1))]);
-        let now = Threads::from([(11, 1), (12, 1)]);
-        let before = Threads::from([(21, 2)]);
+        let of = |pid| crate::thread_load::ThreadTime {
+            pid,
+            started: 0,
+            cpu_time: 0,
+        };
+        let now = Threads::from([(11, of(1)), (12, of(1))]);
+        let before = Threads::from([(21, of(2))]);
         let got = per_process(counted, &now, &before);
         assert_eq!(got, HashMap::from([(1, (100, 50)), (2, (7, 7))]));
     }

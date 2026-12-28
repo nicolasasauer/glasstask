@@ -4713,6 +4713,7 @@ impl SseDecode for crate::api::monitor::ProcessSample {
         let mut var_netSentBytesPerSec = <Option<i64>>::sse_decode(deserializer);
         let mut var_gpuDedicatedBytes = <Option<i64>>::sse_decode(deserializer);
         let mut var_gpuSharedBytes = <Option<i64>>::sse_decode(deserializer);
+        let mut var_busiestThreadPercent = <Option<f32>>::sse_decode(deserializer);
         return crate::api::monitor::ProcessSample {
             pid: var_pid,
             parent_pid: var_parentPid,
@@ -4729,6 +4730,7 @@ impl SseDecode for crate::api::monitor::ProcessSample {
             net_sent_bytes_per_sec: var_netSentBytesPerSec,
             gpu_dedicated_bytes: var_gpuDedicatedBytes,
             gpu_shared_bytes: var_gpuSharedBytes,
+            busiest_thread_percent: var_busiestThreadPercent,
         };
     }
 }
@@ -6975,6 +6977,7 @@ impl flutter_rust_bridge::IntoDart for crate::api::monitor::ProcessSample {
             self.net_sent_bytes_per_sec.into_into_dart().into_dart(),
             self.gpu_dedicated_bytes.into_into_dart().into_dart(),
             self.gpu_shared_bytes.into_into_dart().into_dart(),
+            self.busiest_thread_percent.into_into_dart().into_dart(),
         ]
         .into_dart()
     }
@@ -9470,6 +9473,7 @@ impl SseEncode for crate::api::monitor::ProcessSample {
         <Option<i64>>::sse_encode(self.net_sent_bytes_per_sec, serializer);
         <Option<i64>>::sse_encode(self.gpu_dedicated_bytes, serializer);
         <Option<i64>>::sse_encode(self.gpu_shared_bytes, serializer);
+        <Option<f32>>::sse_encode(self.busiest_thread_percent, serializer);
     }
 }
 

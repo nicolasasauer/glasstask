@@ -2302,6 +2302,31 @@ class AppLocalizationsEn extends AppLocalizations {
   }
 
   @override
+  String get columnThread => 'Busiest thread';
+
+  @override
+  String get busiestThread => 'Busiest thread';
+
+  @override
+  String busiestThreadValue(String percent) {
+    return '$percent of one core';
+  }
+
+  @override
+  String busiestThreadFull(String percent) {
+    return '$percent of one core – full';
+  }
+
+  @override
+  String get busiestThreadHint =>
+      'How much of one core the process\'s busiest thread used in the last second. A thread can\'t use more than one core: near 100 %, it holds the program back, even while the total CPU usage looks low. Often the case in games.';
+
+  @override
+  String threadFullMark(String percent) {
+    return 'One thread fills a core ($percent) and may hold the program back';
+  }
+
+  @override
   String coreUse(String n, String percent) {
     return 'Core $n: $percent';
   }

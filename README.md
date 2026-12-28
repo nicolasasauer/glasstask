@@ -61,7 +61,7 @@ Windows and Linux, no admin rights needed:
 - Process list, tree and per-app groups with icons, a frozen order while you point at it, end process
   (tree) and priority.
 - Details of a process (double-click or Enter): command line, owner, parent, threads, who published and
-  signed the program (Windows), its recent CPU and memory, how many cores it keeps busy (and on Linux which);
+  signed the program (Windows), its recent CPU and memory, how many cores it keeps busy (and on Linux which) and whether a single thread fills one;
   suspend/resume, choose CPU cores, look it up online.
 - Memory pressure in plain words, commit charge, and how much of each process is out of RAM.
 - Network connections per process, disk active time per drive, GPU per engine, and video

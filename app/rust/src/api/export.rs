@@ -99,6 +99,7 @@ fn snapshot_of(p: ProcessSample) -> ProcessSnapshot {
         net_sent_bytes_per_sec: p.net_sent_bytes_per_sec.map(u),
         gpu_dedicated_bytes: p.gpu_dedicated_bytes.map(u),
         gpu_shared_bytes: p.gpu_shared_bytes.map(u),
+        busiest_thread_percent: p.busiest_thread_percent,
     }
 }
 
@@ -130,6 +131,7 @@ mod tests {
             net_sent_bytes_per_sec: None,
             gpu_dedicated_bytes: None,
             gpu_shared_bytes: None,
+            busiest_thread_percent: None,
         }
     }
 
@@ -150,8 +152,8 @@ mod tests {
         let lines: Vec<&str> = csv.lines().collect();
         assert!(lines[0].starts_with("pid,parent_pid,name,"));
         // In the order given; unknown values empty.
-        assert_eq!(lines[1], "2,,b,1.5,2048,0,0,,,,,,");
-        assert_eq!(lines[2], "1,,a,1.5,2048,0,0,,,,,,");
+        assert_eq!(lines[1], "2,,b,1.5,2048,0,0,,,,,,,");
+        assert_eq!(lines[2], "1,,a,1.5,2048,0,0,,,,,,,");
     }
 
     #[test]

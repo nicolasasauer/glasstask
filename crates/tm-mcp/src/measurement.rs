@@ -949,6 +949,7 @@ mod tests {
             net_sent_bytes_per_sec: None,
             gpu_dedicated_bytes: None,
             gpu_shared_bytes: None,
+            busiest_thread_percent: None,
         }
     }
 

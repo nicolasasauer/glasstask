@@ -122,6 +122,23 @@ void main() {
       expect(chrome.expanded, isFalse);
     });
 
+    test('a group shows the fullest thread of its members, not the sum', () {
+      final rows = buildProcessRows(
+        [
+          process(1, 'game', exe: '/opt/game', thread: 60),
+          process(2, 'game', exe: '/opt/game', thread: 95),
+          process(3, 'game', exe: '/opt/game'),
+          process(4, 'tool', exe: '/bin/tool', cpu: 50),
+        ],
+        view: ProcessView.apps,
+        sortKey: ProcessSortKey.thread,
+      );
+      expect(rows.first.busiestThreadPercent, 95);
+      expect(rows.first.threadFull, isTrue);
+      expect(rows.last.busiestThreadPercent, isNull);
+      expect(rows.last.threadFull, isFalse);
+    });
+
     test('an expanded group lists its members, sorted', () {
       final rows = buildProcessRows(
         apps,

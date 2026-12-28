@@ -21,6 +21,7 @@ ProcessSample process(
   int? up,
   int? vram,
   int? sharedVram,
+  double? thread,
 }) => ProcessSample(
   pid: pid,
   parentPid: parent,
@@ -37,6 +38,7 @@ ProcessSample process(
   netSentBytesPerSec: up ?? (down == null ? null : 0),
   gpuDedicatedBytes: vram,
   gpuSharedBytes: sharedVram ?? (vram == null ? null : 0),
+  busiestThreadPercent: thread,
 );
 
 SystemSample sample({

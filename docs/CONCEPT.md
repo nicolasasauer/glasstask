@@ -331,6 +331,7 @@ Status: based on research and experience. Every row will be confirmed with a pro
 |---|---|---|---|---|
 | CPU, RAM, swap (total, per core) | ✅ | ✅ | ✅ | ✅ |
 | Process list with CPU/RAM per process | ✅ | ✅ | ✅ | ✅ |
+| Busiest thread per process | ✅ | ✅ | ✅ | ✅ |
 | Path & command line of **other users'/elevated** processes | ⚠️ partially | ✅ | ✅ mostly | ✅ |
 | Disk read/write per process (totals) | ✅ (own + most others) | ✅ all | ⚠️ own processes only | ✅ all |
 | **Which file** is being read/written by whom | ❌ | ✅ (ETW) | ❌ | ✅ (eBPF/fanotify) |
@@ -492,6 +493,10 @@ Done:
   resume, CPU cores (affinity), open folder, look up online and connections.
   The details also show how many cores a process keeps busy and (Linux) on which logical cores its threads
   ran in the last second; Windows tells that only via ETW (elevated service).
+  The busiest thread of each process, in percent of one core, shows a program held back by a single
+  thread (often a game) even though its total looks low: a mark beside its CPU value, an optional column,
+  the details, the history, exports and MCP. Measured per thread, because the system moves a thread from
+  core to core and no single core has to look full.
 - **Sensors** (without a driver or admin rights): temperatures (each component's hottest sensor), fans,
   CPU clock per core and battery (charge, power, health) in their own overview section, recorded in the
   history; Linux reads hwmon, thermal zones, cpufreq and power_supply, Windows the ACPI thermal zones,

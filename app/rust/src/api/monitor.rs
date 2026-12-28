@@ -346,6 +346,11 @@ pub struct ProcessSample {
     /// memory used by the GPU ("shared"). `None` where unknown.
     pub gpu_dedicated_bytes: Option<i64>,
     pub gpu_shared_bytes: Option<i64>,
+    /// Load of the busiest thread, percent of **one** logical processor,
+    /// 0–100: near 100, that thread holds the program back even where
+    /// `cpu_percent` is low. `None` where unknown (macOS; on Linux also
+    /// for processes that use next to no CPU).
+    pub busiest_thread_percent: Option<f32>,
 }
 
 impl From<ProcessSnapshot> for ProcessSample {
@@ -366,6 +371,7 @@ impl From<ProcessSnapshot> for ProcessSample {
             net_sent_bytes_per_sec: p.net_sent_bytes_per_sec.map(to_i64),
             gpu_dedicated_bytes: p.gpu_dedicated_bytes.map(to_i64),
             gpu_shared_bytes: p.gpu_shared_bytes.map(to_i64),
+            busiest_thread_percent: p.busiest_thread_percent,
         }
     }
 }

@@ -65,6 +65,13 @@ impl Sampler {
         self.sample().cloned()
     }
 
+    /// The threads of process `pid` in the last reading, the busiest first.
+    fn threads_of(&self, pid: u32) -> Vec<tm_core::ThreadLoad> {
+        self.collector
+            .as_ref()
+            .map_or_else(Vec::new, |c| c.threads_of(pid))
+    }
+
     /// A reading right now, since the last one.
     pub fn sample(&mut self) -> Result<&SystemSnapshot, String> {
         let snap = self.collector()?.sample();
@@ -193,7 +200,8 @@ pub fn definitions() -> Vec<Value> {
              has nothing to do, even between frames, so use the averages in history). \
              A virtual adapter's traffic (WSL, a VPN) also passes a physical one or stays on \
              the computer: don't add it to the total. \
-             cpu.unattributed_percent is the CPU no process explains.",
+             cpu.unattributed_percent is the CPU no process explains. cpu.busiest_core_percent \
+             is the fullest core; see list_processes for busiest_thread_percent.",
             none.clone(),
         ),
         (
@@ -203,7 +211,10 @@ pub fn definitions() -> Vec<Value> {
              GPU and video memory use, sorted by what is asked. Optionally filtered by name or grouped by \
              program (one entry for all browser processes, for example). \
              cpu_unattributed_percent is the CPU no listed process explains (the kernel, \
-             processes that came and went between readings). This app's own processes are \
+             processes that came and went between readings). busiest_thread_percent is the \
+             load of the process's busiest single thread in percent of one core: near 100, \
+             that thread limits the program (often a game) even though cpu_percent is low; \
+             missing where unknown or next to idle. This app's own processes are \
              marked self. GPU use is a process's busiest engine (3D, compute, copy, video). \
              video_memory_mib is its memory on the graphics card, shared_video_memory_mib the \
              main memory the GPU uses for it (much slower; it grows when the card is full); \
@@ -212,7 +223,7 @@ pub fn definitions() -> Vec<Value> {
              or reserved but never touched – an upper bound, not page-file use; on Linux, \
              swapped_mib is the memory in swap.",
             json!({"type": "object", "properties": {
-                "sort_by": {"type": "string", "enum": ["cpu", "memory", "disk", "gpu", "gpu_memory"], "default": "cpu"},
+                "sort_by": {"type": "string", "enum": ["cpu", "busiest_thread", "memory", "disk", "gpu", "gpu_memory"], "default": "cpu"},
                 "name": {"type": "string", "description": "Only processes whose name contains this (any case)."},
                 "group_by_program": {"type": "boolean", "default": false},
                 "limit": limit(15, 200),
@@ -222,8 +233,9 @@ pub fn definitions() -> Vec<Value> {
             "process_details",
             "Process details",
             "Everything known about one process: program file, command line, working folder, \
-             user, start time, state, threads, and who published and signed the program \
-             (Windows). Command lines can contain private data such as file names.",
+             user, start time, state, threads, the busiest threads by name (percent of one \
+             core each, so a thread near 100 limits the program), and who published and \
+             signed the program (Windows). Command lines can contain private data such as file names.",
             json!({"type": "object", "required": ["pid"], "properties": {
                 "pid": {"type": "integer", "minimum": 0},
             }}),
@@ -245,10 +257,13 @@ pub fn definitions() -> Vec<Value> {
             "System history",
             "CPU, memory, swap, disk, network and GPU over the last minutes, hours or days, \
              from the local history (average and maximum per interval, so short spikes stay \
-             visible). graphics_cards has each card's temperature, hotspot, clock, power \
-             draw (the whole card's where reported, else the chip's) and fan per interval; \
-             a value a card has no history of is listed in its not_available, never given \
-             as 0. Use it to find out when the computer was busy, or how a game used it.",
+             visible). busiest_thread is the fullest single thread of any program in the \
+             interval, in percent of one core (its average over a minute for older data): \
+             near 100, that program was limited by one thread. graphics_cards has each \
+             card's temperature, hotspot, clock, power draw (the whole card's where \
+             reported, else the chip's) and fan per interval; a value a card has no history \
+             of is listed in its not_available, never given as 0. Use it to find out when \
+             the computer was busy, or how a game used it.",
             json!({"type": "object", "properties": {
                 "minutes": minutes(60, "to look"),
                 "points": limit(30, 240),
@@ -262,7 +277,7 @@ pub fn definitions() -> Vec<Value> {
             json!({"type": "object", "required": ["minutes_ago"], "properties": {
                 "minutes_ago": {"type": "number", "minimum": 0,
                                 "description": "How many minutes ago the moment was."},
-                "sort_by": {"type": "string", "enum": ["cpu", "memory", "disk", "gpu", "gpu_memory", "network"], "default": "cpu"},
+                "sort_by": {"type": "string", "enum": ["cpu", "busiest_thread", "memory", "disk", "gpu", "gpu_memory", "network"], "default": "cpu"},
                 "limit": limit(10, 100),
             }}),
         ),
@@ -494,6 +509,7 @@ fn system_overview(ctx: &mut Context) -> Result<Value, String> {
         "cpu": {
             "percent": r1(s.cpu.total),
             "logical_cores": s.cpu.per_core.len(),
+            "busiest_core_percent": s.cpu.per_core.iter().copied().reduce(f32::max).map(r0),
             "per_core_percent": s.cpu.per_core.iter().map(|&c| r0(c)).collect::<Vec<_>>(),
         },
         "memory": {
@@ -509,6 +525,7 @@ fn system_overview(ctx: &mut Context) -> Result<Value, String> {
             m.insert("pid".into(), json!(p.pid));
             m.insert("name".into(), json!(p.name));
             m.insert("cpu_percent".into(), json!(r1(p.cpu_percent)));
+            put(&mut m, THREAD, p.busiest_thread_percent.map(r0));
             m.insert("memory_mib".into(), json!(mib(p.memory_bytes)));
             mark_own(&mut m, &p.name);
             Value::Object(m)
@@ -744,7 +761,14 @@ fn list_processes(args: &Value, ctx: &mut Context) -> Result<Value, String> {
         })
         .collect();
 
-    let key = |cpu: f32, mem: u64, disk: u64, gpu: Option<f32>, vram: VideoMemory| match sort {
+    let key = |cpu: f32,
+               thread: Option<f32>,
+               mem: u64,
+               disk: u64,
+               gpu: Option<f32>,
+               vram: VideoMemory| match sort {
+        // Unknown (next to idle) last.
+        "busiest_thread" => f64::from(thread.unwrap_or(-1.0)),
         "gpu_memory" => vram.total() as f64,
         "memory" => mem as f64,
         "disk" => disk as f64,
@@ -760,6 +784,7 @@ fn list_processes(args: &Value, ctx: &mut Context) -> Result<Value, String> {
             name: String,
             pids: Vec<u32>,
             cpu: f32,
+            thread: Option<f32>,
             mem: u64,
             disk: u64,
             gpu: Option<f32>,
@@ -771,6 +796,7 @@ fn list_processes(args: &Value, ctx: &mut Context) -> Result<Value, String> {
                 name: p.name.clone(),
                 pids: Vec::new(),
                 cpu: 0.0,
+                thread: None,
                 mem: 0,
                 disk: 0,
                 gpu: None,
@@ -778,6 +804,10 @@ fn list_processes(args: &Value, ctx: &mut Context) -> Result<Value, String> {
             });
             g.pids.push(p.pid);
             g.cpu += p.cpu_percent;
+            // Threads don't add up: the fullest of all its processes.
+            if let Some(v) = p.busiest_thread_percent {
+                g.thread = Some(g.thread.unwrap_or(0.0).max(v));
+            }
             g.mem += p.memory_bytes;
             g.disk += p.disk_read_bytes_per_sec + p.disk_write_bytes_per_sec;
             if let Some(v) = p.gpu_percent {
@@ -787,8 +817,8 @@ fn list_processes(args: &Value, ctx: &mut Context) -> Result<Value, String> {
         }
         let mut groups: Vec<Group> = groups.into_values().collect();
         groups.sort_by(|a, b| {
-            key(b.cpu, b.mem, b.disk, b.gpu, b.vram)
-                .total_cmp(&key(a.cpu, a.mem, a.disk, a.gpu, a.vram))
+            key(b.cpu, b.thread, b.mem, b.disk, b.gpu, b.vram)
+                .total_cmp(&key(a.cpu, a.thread, a.mem, a.disk, a.gpu, a.vram))
         });
         let total = groups.len();
         return Ok(json!({
@@ -800,6 +830,7 @@ fn list_processes(args: &Value, ctx: &mut Context) -> Result<Value, String> {
                 m.insert("processes".into(), json!(g.pids.len()));
                 m.insert("pids".into(), json!(g.pids.iter().take(20).collect::<Vec<_>>()));
                 m.insert("cpu_percent".into(), json!(r1(g.cpu)));
+                put(&mut m, THREAD, g.thread.map(r0));
                 m.insert("memory_mib".into(), json!(mib(g.mem)));
                 m.insert("disk_kib_per_s".into(), json!(kib(g.disk)));
                 put(&mut m, "gpu_percent", g.gpu.map(r1));
@@ -814,6 +845,7 @@ fn list_processes(args: &Value, ctx: &mut Context) -> Result<Value, String> {
     list.sort_by(|a, b| {
         key(
             b.cpu_percent,
+            b.busiest_thread_percent,
             b.memory_bytes,
             b.disk_read_bytes_per_sec + b.disk_write_bytes_per_sec,
             b.gpu_percent,
@@ -821,6 +853,7 @@ fn list_processes(args: &Value, ctx: &mut Context) -> Result<Value, String> {
         )
         .total_cmp(&key(
             a.cpu_percent,
+            a.busiest_thread_percent,
             a.memory_bytes,
             a.disk_read_bytes_per_sec + a.disk_write_bytes_per_sec,
             a.gpu_percent,
@@ -836,6 +869,7 @@ fn list_processes(args: &Value, ctx: &mut Context) -> Result<Value, String> {
             m.insert("pid".into(), json!(p.pid));
             m.insert("name".into(), json!(p.name));
             m.insert("cpu_percent".into(), json!(r1(p.cpu_percent)));
+            put(&mut m, THREAD, p.busiest_thread_percent.map(r0));
             m.insert("memory_mib".into(), json!(mib(p.memory_bytes)));
             m.insert("disk_read_kib_per_s".into(), json!(kib(p.disk_read_bytes_per_sec)));
             m.insert("disk_write_kib_per_s".into(), json!(kib(p.disk_write_bytes_per_sec)));
@@ -896,6 +930,27 @@ fn process_details(args: &Value, ctx: &mut Context) -> Result<Value, String> {
     put(&mut m, "threads", d.threads);
     put(&mut m, "handles", d.handles);
     m.insert("cpu_percent".into(), json!(r1(p.cpu_percent)));
+    put(&mut m, THREAD, p.busiest_thread_percent.map(r0));
+    let threads: Vec<Value> = lock(&ctx.sampler)
+        .threads_of(pid)
+        .into_iter()
+        .filter(|t| t.percent >= 1.0)
+        .take(5)
+        .map(|t| {
+            let mut m = Map::new();
+            m.insert("thread_id".into(), json!(t.thread_id));
+            put(
+                &mut m,
+                "name",
+                tm_core::thread_load::thread_name(pid, t.thread_id),
+            );
+            m.insert("percent_of_one_core".into(), json!(r0(t.percent)));
+            Value::Object(m)
+        })
+        .collect();
+    if !threads.is_empty() {
+        m.insert("busiest_threads".into(), json!(threads));
+    }
     m.insert("memory_mib".into(), json!(mib(p.memory_bytes)));
     let f = d.file;
     let mut file = Map::new();
@@ -977,6 +1032,13 @@ fn history(args: &Value, ctx: &Context, settings: &McpSettings) -> Result<Value,
             continue;
         }
         let span = ((to - from) / u64::from(points.max(1))).max(1);
+        // By interval: the fullest single thread in it.
+        let threads: HashMap<u64, _> = store
+            .busiest_threads(from, to, points)
+            .map_err(|e| e.to_string())?
+            .into_iter()
+            .map(|t| (interval_of(t.timestamp_ms, from, span).0, t))
+            .collect();
         let devices = store
             .device_points(from, to, points)
             .map_err(|e| e.to_string())?;
@@ -997,6 +1059,9 @@ fn history(args: &Value, ctx: &Context, settings: &McpSettings) -> Result<Value,
                 }
                 m.insert("cpu_avg_percent".into(), json!(r1(p.cpu_avg)));
                 m.insert("cpu_max_percent".into(), json!(r1(p.cpu_max)));
+                put(&mut m, "busiest_thread", threads.get(&start).map(|t| json!({
+                    "percent_of_one_core": r0(t.percent), "process": t.name, "pid": t.pid,
+                })));
                 m.insert("memory_used_avg_mib".into(), json!(mib(p.memory_used_avg)));
                 m.insert("memory_used_max_mib".into(), json!(mib(p.memory_used_max)));
                 m.insert("memory_total_mib".into(), json!(mib(p.memory_total)));
@@ -1041,6 +1106,7 @@ fn processes_at(args: &Value, ctx: &Context, settings: &McpSettings) -> Result<V
             continue;
         }
         let key = |p: &tm_core::history_store::StoredProcess| match sort {
+            "busiest_thread" => f64::from(p.thread.unwrap_or(-1.0)),
             "memory" => p.memory as f64,
             "disk" => p.disk as f64,
             "gpu" => f64::from(p.gpu.unwrap_or(0.0)),
@@ -1057,6 +1123,7 @@ fn processes_at(args: &Value, ctx: &Context, settings: &McpSettings) -> Result<V
                 m.insert("pid".into(), json!(p.pid));
                 m.insert("name".into(), json!(p.name));
                 m.insert("cpu_percent".into(), json!(r1(p.cpu)));
+                put(&mut m, THREAD, p.thread.map(r0));
                 m.insert("memory_mib".into(), json!(mib(p.memory)));
                 m.insert("disk_kib_per_s".into(), json!(kib(p.disk)));
                 put(&mut m, "gpu_percent", p.gpu.map(r1));
@@ -1334,6 +1401,9 @@ const NOT_IN_RAM: &str = if cfg!(windows) {
     "swapped_mib"
 };
 
+/// Load of a process's busiest thread, percent of one core.
+const THREAD: &str = "busiest_thread_percent";
+
 /// CPU the visible processes don't explain (protected or short-lived
 /// processes, the kernel), in percent of the machine.
 fn unattributed_cpu(total: f32, processes: &[tm_core::ProcessSnapshot]) -> f32 {
@@ -1558,6 +1628,7 @@ mod tests {
             net_sent_bytes_per_sec: None,
             gpu_dedicated_bytes: None,
             gpu_shared_bytes: None,
+            busiest_thread_percent: None,
         };
         assert!((unattributed_cpu(62.9, &[p(0.2), p(0.1)]) - 62.6).abs() < 1e-3);
         assert_eq!(unattributed_cpu(5.0, &[p(4.0), p(3.0)]), 0.0);
@@ -1637,6 +1708,46 @@ mod tests {
                 list_processes(&json!({"name": name, "group_by_program": true}), &mut ctx).unwrap();
             assert!(r["programs"][0]["processes"].as_u64().unwrap() >= 1);
         }
+    }
+
+    /// A spinning thread is found by the process, its list and its details.
+    #[test]
+    #[cfg(any(target_os = "linux", windows))]
+    fn finds_a_thread_that_fills_a_core() {
+        let stop = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let spin = {
+            let stop = stop.clone();
+            std::thread::Builder::new()
+                .name("spinner".into())
+                .spawn(move || {
+                    while !stop.load(std::sync::atomic::Ordering::Relaxed) {
+                        std::hint::black_box(0);
+                    }
+                })
+                .unwrap()
+        };
+        let mut ctx = context();
+        let me = std::process::id();
+        let list = list_processes(
+            &json!({"sort_by": "busiest_thread", "limit": 200}),
+            &mut ctx,
+        )
+        .unwrap();
+        let details = process_details(&json!({"pid": me}), &mut ctx).unwrap();
+        stop.store(true, std::sync::atomic::Ordering::Relaxed);
+        spin.join().unwrap();
+        let mine = list["processes"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|p| p["pid"] == me)
+            .expect("this process is listed");
+        assert!(mine[THREAD].as_f64().unwrap() > 20.0, "{mine}");
+        let threads = details["busiest_threads"].as_array().unwrap();
+        assert!(
+            threads.iter().any(|t| t["name"] == "spinner"),
+            "{threads:?}"
+        );
     }
 
     #[test]

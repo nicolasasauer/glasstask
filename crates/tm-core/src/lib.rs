@@ -42,6 +42,7 @@ pub mod status;
 pub mod storage;
 pub mod storage_history;
 pub mod system_log;
+pub mod thread_load;
 
 pub use capabilities::{capabilities, Availability, Capabilities, CapabilityItem, Feature, Reason};
 pub use collector::{Collector, CollectorError};
@@ -71,6 +72,7 @@ pub use startup::{
     executable_of, set_startup_enabled, startup_items, StartupError, StartupItem, StartupScope,
     StartupSource,
 };
+pub use thread_load::ThreadLoad;
 
 use std::time::Duration;
 

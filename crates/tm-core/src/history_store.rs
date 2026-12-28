@@ -199,6 +199,9 @@ pub struct ProcessRecord {
     /// where unknown.
     pub gpu_dedicated: Option<u64>,
     pub gpu_shared: Option<u64>,
+    /// Load of its busiest thread, percent of one logical processor (see
+    /// [`ProcessSnapshot::busiest_thread_percent`]); `None` where unknown.
+    pub thread: Option<f32>,
 }
 
 impl Record {
@@ -262,6 +265,8 @@ fn totals(list: &[ProcessSnapshot]) -> ProcessRecord {
         net_tx: None,
         gpu_dedicated: None,
         gpu_shared: None,
+        // Threads don't add up.
+        thread: None,
     };
     let add = |total: &mut Option<u64>, v: Option<u64>| {
         if let Some(v) = v {
@@ -431,6 +436,7 @@ fn left_out(all: &ProcessRecord, kept: &[ProcessRecord]) -> ProcessRecord {
         // Kept per process only, not as a sum.
         gpu_dedicated: None,
         gpu_shared: None,
+        thread: None,
     }
 }
 
@@ -481,6 +487,7 @@ fn busiest(list: &[ProcessSnapshot]) -> Vec<ProcessRecord> {
             net_tx: p.net_sent_bytes_per_sec,
             gpu_dedicated: p.gpu_dedicated_bytes,
             gpu_shared: p.gpu_shared_bytes,
+            thread: p.busiest_thread_percent,
         })
         .collect()
 }
@@ -563,7 +570,7 @@ pub struct DevicePoint {
 }
 
 /// A process at a moment (full resolution) or over a minute (average CPU,
-/// disk; maximum memory, GPU, swap).
+/// disk, busiest thread; maximum memory, GPU, swap).
 #[derive(Debug, Clone, PartialEq)]
 pub struct StoredProcess {
     pub pid: u32,
@@ -582,6 +589,22 @@ pub struct StoredProcess {
     /// where unknown.
     pub gpu_dedicated: Option<u64>,
     pub gpu_shared: Option<u64>,
+    /// Load of its busiest thread, percent of one logical processor (see
+    /// [`ProcessSnapshot::busiest_thread_percent`]); `None` where unknown.
+    pub thread: Option<f32>,
+}
+
+/// The fullest single thread in a span (see
+/// [`HistoryStore::busiest_threads`]).
+#[derive(Debug, Clone, PartialEq)]
+pub struct BusiestThread {
+    /// Start of the span.
+    pub timestamp_ms: u64,
+    /// Percent of one logical processor.
+    pub percent: f32,
+    /// The process it belongs to.
+    pub pid: u32,
+    pub name: String,
 }
 
 /// The processes stored for one moment (see
@@ -829,8 +852,15 @@ const BUCKET_POINTS: &str = "
 
 /// Tables that gained columns after the first release.
 const PROCESS_TABLES: [&str; 2] = ["processes", "processes_min"];
-/// The columns they gained, in order.
-const ADDED_COLUMNS: [&str; 5] = ["swap", "net_rx", "net_tx", "gpu_dedicated", "gpu_shared"];
+/// The columns they gained, in order, with their types.
+const ADDED_COLUMNS: [(&str, &str); 6] = [
+    ("swap", "INTEGER"),
+    ("net_rx", "INTEGER"),
+    ("net_tx", "INTEGER"),
+    ("gpu_dedicated", "INTEGER"),
+    ("gpu_shared", "INTEGER"),
+    ("thread", "REAL"),
+];
 
 /// Whether `table` has a column named `column`.
 fn has_column(conn: &Connection, table: &str, column: &str) -> Result<bool> {
@@ -856,6 +886,8 @@ pub struct HistoryStore {
     has_net: bool,
     /// The process tables have the `gpu_dedicated` and `gpu_shared` columns.
     has_gpu_memory: bool,
+    /// The process tables have the `thread` column.
+    has_thread: bool,
     /// The per-device tables exist (an older read-only database may lack
     /// them).
     has_devices: bool,
@@ -944,6 +976,7 @@ impl HistoryStore {
         let has_swap = has_column(&conn, "processes", "swap")?;
         let has_net = has_column(&conn, "processes", "net_rx")?;
         let has_gpu_memory = has_column(&conn, "processes", "gpu_dedicated")?;
+        let has_thread = has_column(&conn, "processes", "thread")?;
         let has_table = |name: &str| -> Result<bool> {
             Ok(conn.query_row(
                 "SELECT COUNT(*) FROM sqlite_master WHERE name = ?1",
@@ -960,6 +993,7 @@ impl HistoryStore {
             has_swap,
             has_net,
             has_gpu_memory,
+            has_thread,
             has_devices,
             has_rest,
         })
@@ -984,6 +1018,7 @@ impl HistoryStore {
             has_devices: false,
             has_rest: false,
             has_gpu_memory: false,
+            has_thread: false,
         })
     }
 
@@ -1005,11 +1040,9 @@ impl HistoryStore {
         conn.execute_batch("PRAGMA synchronous = NORMAL; PRAGMA journal_size_limit = 4194304;")?;
         conn.execute_batch(SCHEMA)?;
         for table in PROCESS_TABLES {
-            for column in ADDED_COLUMNS {
+            for (column, kind) in ADDED_COLUMNS {
                 if !has_column(&conn, table, column)? {
-                    conn.execute_batch(&format!(
-                        "ALTER TABLE {table} ADD COLUMN {column} INTEGER"
-                    ))?;
+                    conn.execute_batch(&format!("ALTER TABLE {table} ADD COLUMN {column} {kind}"))?;
                 }
             }
         }
@@ -1020,6 +1053,7 @@ impl HistoryStore {
             has_swap: true,
             has_net: true,
             has_gpu_memory: true,
+            has_thread: true,
             has_devices: true,
             has_rest: true,
         })
@@ -1043,8 +1077,8 @@ impl HistoryStore {
             )?;
             let mut process = tx.prepare_cached(
                 "INSERT INTO processes (ts, pid, name, cpu, mem, disk, gpu, swap, net_rx, net_tx,
-                     gpu_dedicated, gpu_shared)
-                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12)",
+                     gpu_dedicated, gpu_shared, thread)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13)",
             )?;
             let mut rest = tx.prepare_cached(
                 "INSERT OR REPLACE INTO process_rest (ts, cpu, mem, disk, gpu, swap, net_rx, net_tx)
@@ -1098,6 +1132,7 @@ impl HistoryStore {
                         p.net_tx.map(i64_of),
                         p.gpu_dedicated.map(i64_of),
                         p.gpu_shared.map(i64_of),
+                        p.thread,
                     ])?;
                 }
                 if let Some(all) = &r.process_totals {
@@ -1581,8 +1616,9 @@ impl HistoryStore {
         let swap = if self.has_swap { "swap" } else { "NULL" };
         let net = self.net_columns();
         let gpu_memory = self.gpu_memory_columns();
+        let thread = self.thread_column();
         let mut stmt = self.conn.prepare_cached(&format!(
-            "SELECT pid, name, cpu, mem, disk, gpu, {swap}, {net}, {gpu_memory} FROM {table}
+            "SELECT pid, name, cpu, mem, disk, gpu, {swap}, {net}, {gpu_memory}, {thread} FROM {table}
              WHERE ts = ?1 ORDER BY cpu DESC"
         ))?;
         let rows = stmt.query_map([at], |r| {
@@ -1598,6 +1634,7 @@ impl HistoryStore {
                 net_tx: r.get::<_, Option<i64>>(8)?.map(u64_of),
                 gpu_dedicated: r.get::<_, Option<i64>>(9)?.map(u64_of),
                 gpu_shared: r.get::<_, Option<i64>>(10)?.map(u64_of),
+                thread: r.get::<_, Option<f64>>(11)?.map(|v| v as f32),
             })
         })?;
         Ok(rows.collect::<rusqlite::Result<_>>()?)
@@ -1624,10 +1661,11 @@ impl HistoryStore {
         let swap = if self.has_swap { "swap" } else { "NULL" };
         let net = self.net_columns();
         let gpu_memory = self.gpu_memory_columns();
+        let thread = self.thread_column();
         let mut out: Vec<ProcessesAt> = Vec::new();
         let mut read = |table: &str, minute: bool, lower: i64, upper: i64| -> Result<()> {
             let mut stmt = self.conn.prepare_cached(&format!(
-                "SELECT ts, pid, name, cpu, mem, disk, gpu, {swap}, {net}, {gpu_memory} FROM {table}
+                "SELECT ts, pid, name, cpu, mem, disk, gpu, {swap}, {net}, {gpu_memory}, {thread} FROM {table}
                  WHERE ts >= ?1 AND ts < ?2 ORDER BY ts, cpu DESC, pid"
             ))?;
             let mut rows = stmt.query([lower, upper])?;
@@ -1645,6 +1683,7 @@ impl HistoryStore {
                     net_tx: r.get::<_, Option<i64>>(9)?.map(u64_of),
                     gpu_dedicated: r.get::<_, Option<i64>>(10)?.map(u64_of),
                     gpu_shared: r.get::<_, Option<i64>>(11)?.map(u64_of),
+                    thread: r.get::<_, Option<f64>>(12)?.map(|v| v as f32),
                 };
                 match out.last_mut() {
                     Some(last) if last.timestamp_ms == ts => last.processes.push(process),
@@ -1684,6 +1723,67 @@ impl HistoryStore {
         } else {
             "NULL, NULL"
         }
+    }
+
+    /// The busiest thread's column, as [`HistoryStore::net_columns`].
+    fn thread_column(&self) -> &'static str {
+        if self.has_thread {
+            "thread"
+        } else {
+            "NULL"
+        }
+    }
+
+    /// The fullest single thread of any process in each span between
+    /// `from_ms` and `to_ms` (the spans of [`HistoryStore::points`]), oldest
+    /// first; spans where none is known are left out. From the
+    /// full-resolution lists where they are kept (the highest value), from
+    /// the one-minute summaries before that (the highest average).
+    pub fn busiest_threads(
+        &self,
+        from_ms: u64,
+        to_ms: u64,
+        max_points: u32,
+    ) -> Result<Vec<BusiestThread>> {
+        if to_ms <= from_ms || max_points == 0 || !self.has_thread {
+            return Ok(Vec::new());
+        }
+        let span = i64_of(((to_ms - from_ms) / u64::from(max_points)).max(1));
+        let (from, to) = (i64_of(from_ms), i64_of(to_ms));
+        let oldest_full: Option<i64> =
+            self.conn
+                .query_row("SELECT MIN(ts) FROM processes", [], |r| r.get(0))?;
+        let split = match oldest_full {
+            Some(ts) if ts > from => from + (ts - from) / span * span,
+            Some(_) => from,
+            None => to + 1,
+        };
+        let mut out = Vec::new();
+        for (table, lower, upper) in [
+            ("processes_min", from, split.min(to + 1)),
+            ("processes", split, to + 1),
+        ] {
+            if lower >= upper {
+                continue;
+            }
+            // SQLite takes the other columns from the row with the maximum.
+            let mut stmt = self.conn.prepare_cached(&format!(
+                "SELECT (ts - ?1) / ?4, MAX(thread), pid, name FROM {table}
+                 WHERE ts >= ?2 AND ts < ?3 AND thread IS NOT NULL GROUP BY 1 ORDER BY 1"
+            ))?;
+            let rows = stmt.query_map([from, lower, upper, span], |r| {
+                Ok(BusiestThread {
+                    timestamp_ms: u64_of(from + r.get::<_, i64>(0)? * span),
+                    percent: r.get::<_, f64>(1)? as f32,
+                    pid: r.get(2)?,
+                    name: r.get(3)?,
+                })
+            })?;
+            for row in rows {
+                out.push(row?);
+            }
+        }
+        Ok(out)
     }
 
     /// Timestamp of the oldest stored data, if any.
@@ -1833,7 +1933,7 @@ fn downsample(tx: &rusqlite::Transaction<'_>, from: i64, to: i64, bucket: i64) -
         [from, to, bucket],
     )?;
 
-    // Processes: per bucket, the average CPU and disk over all process lists
+    // Processes: per bucket, the average CPU, disk and busiest thread over all process lists
     // of the minute (a process missing from a list counts as idle), the
     // highest memory, GPU and graphics memory; then the busiest of each kind.
     struct Agg {
@@ -1847,13 +1947,14 @@ fn downsample(tx: &rusqlite::Transaction<'_>, from: i64, to: i64, bucket: i64) -
         net_tx: Option<f64>,
         gpu_dedicated: Option<i64>,
         gpu_shared: Option<i64>,
+        thread: Option<f64>,
     }
     let mut lists: HashMap<i64, std::collections::HashSet<i64>> = HashMap::new();
     let mut by_bucket: HashMap<i64, HashMap<i64, Agg>> = HashMap::new();
     {
         let mut stmt = tx.prepare(
             "SELECT ts, pid, name, cpu, mem, disk, gpu, swap, net_rx, net_tx,
-                    gpu_dedicated, gpu_shared FROM processes
+                    gpu_dedicated, gpu_shared, thread FROM processes
              WHERE ts >= ?1 AND ts < ?2",
         )?;
         let mut rows = stmt.query([from, to])?;
@@ -1876,6 +1977,7 @@ fn downsample(tx: &rusqlite::Transaction<'_>, from: i64, to: i64, bucket: i64) -
                     net_tx: None,
                     gpu_dedicated: None,
                     gpu_shared: None,
+                    thread: None,
                 });
             a.name = r.get(2)?;
             a.cpu += r.get::<_, f64>(3)?;
@@ -1896,6 +1998,9 @@ fn downsample(tx: &rusqlite::Transaction<'_>, from: i64, to: i64, bucket: i64) -
             }
             if let Some(v) = r.get::<_, Option<i64>>(9)? {
                 a.net_tx = Some(a.net_tx.unwrap_or(0.0) + v as f64);
+            }
+            if let Some(v) = r.get::<_, Option<f64>>(12)? {
+                a.thread = Some(a.thread.unwrap_or(0.0) + v);
             }
         }
     }
@@ -1945,8 +2050,8 @@ fn downsample(tx: &rusqlite::Transaction<'_>, from: i64, to: i64, bucket: i64) -
     }
     let mut insert = tx.prepare(
         "INSERT INTO processes_min (ts, pid, name, cpu, mem, disk, gpu, swap, net_rx, net_tx,
-             gpu_dedicated, gpu_shared)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12)",
+             gpu_dedicated, gpu_shared, thread)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13)",
     )?;
     let mut insert_rest = tx.prepare(
         "INSERT OR REPLACE INTO process_rest_min (ts, cpu, mem, disk, gpu, swap, net_rx, net_tx)
@@ -1986,6 +2091,7 @@ fn downsample(tx: &rusqlite::Transaction<'_>, from: i64, to: i64, bucket: i64) -
                     a.net_tx.map(|v| (v / n).round() as i64),
                     a.gpu_dedicated,
                     a.gpu_shared,
+                    a.thread.map(|v| v / n),
                 ])?;
                 continue;
             }
@@ -2292,6 +2398,10 @@ fn thin_processes(records: &mut [Record], step: Duration) {
                         k.swap = k.swap.max(p.swap);
                         k.gpu_dedicated = k.gpu_dedicated.max(p.gpu_dedicated);
                         k.gpu_shared = k.gpu_shared.max(p.gpu_shared);
+                        k.thread = match (k.thread, p.thread) {
+                            (Some(a), Some(b)) => Some(a.max(b)),
+                            (a, b) => a.or(b),
+                        };
                     }
                     None => kept.push(p),
                 }
@@ -2602,6 +2712,7 @@ mod tests {
             net_tx: None,
             gpu_dedicated: None,
             gpu_shared: None,
+            thread: None,
         }
     }
 
@@ -2677,6 +2788,7 @@ mod tests {
                 net_sent_bytes_per_sec: None,
                 gpu_dedicated_bytes: None,
                 gpu_shared_bytes: None,
+                busiest_thread_percent: None,
             })
             .collect();
         let kept = busiest(&list);
@@ -2726,6 +2838,43 @@ mod tests {
             Some(300 << 20),
             "the most of the minute"
         );
+    }
+
+    #[test]
+    fn stores_the_busiest_thread_and_finds_the_fullest_in_a_span() {
+        let mut store = HistoryStore::open_in_memory(Retention::default()).unwrap();
+        let at = |ts: u64, game: f32| {
+            let mut p = proc(4, "game", 8.0);
+            p.thread = Some(game);
+            let mut q = proc(5, "tool", 2.0);
+            q.thread = Some(20.0);
+            record(ts, 10.0, vec![p, q, proc(1, "idle", 1.0)])
+        };
+        store
+            .record(&[at(10 * MIN, 100.0), at(10 * MIN + 1000, 50.0)])
+            .unwrap();
+        let list = store
+            .processes_at(10 * MIN + 1000, Duration::from_millis(100))
+            .unwrap();
+        let thread = |list: &[StoredProcess], pid: u32| {
+            list.iter().find(|p| p.pid == pid).and_then(|p| p.thread)
+        };
+        assert_eq!(thread(&list, 4), Some(50.0));
+        assert_eq!(thread(&list, 1), None, "unknown stays unknown");
+        let full = store.busiest_threads(9 * MIN, 11 * MIN, 2).unwrap();
+        assert_eq!(full.len(), 1);
+        assert_eq!(full[0].timestamp_ms, 10 * MIN);
+        assert_eq!((full[0].percent, full[0].pid), (100.0, 4));
+        assert_eq!(full[0].name, "game");
+
+        store.maintain(12 * MIN).unwrap();
+        store.conn.execute("DELETE FROM processes", []).unwrap();
+        let minute = store
+            .processes_at(10 * MIN + 30_000, Duration::from_millis(100))
+            .unwrap();
+        assert_eq!(thread(&minute, 4), Some(75.0), "average of the minute");
+        let full = store.busiest_threads(9 * MIN, 11 * MIN, 2).unwrap();
+        assert_eq!((full[0].percent, full[0].pid), (75.0, 4));
     }
 
     #[test]
@@ -2781,6 +2930,8 @@ mod tests {
             p.disk = 0;
             p.gpu_dedicated = dedicated;
             p.gpu_shared = Some(shared);
+            // Beside it, so that the two are never mixed up.
+            p.thread = Some(40.0);
             record(ts, 5.0, vec![p, proc(1, "idle", 1.0)])
         };
         store
@@ -2803,6 +2954,7 @@ mod tests {
         let minute = store.processes_at(10 * MIN, Duration::ZERO).unwrap();
         assert_eq!(minute.iter().find(|p| p.pid == 1).unwrap().gpu_shared, None);
         let minute = game(minute);
+        assert_eq!((first.thread, minute.thread), (Some(40.0), Some(40.0)));
         assert_eq!(
             (minute.gpu_dedicated, minute.gpu_shared),
             (Some(6 << 30), Some(300))
@@ -3009,6 +3161,7 @@ mod tests {
                         net_sent_bytes_per_sec: None,
                         gpu_dedicated_bytes: None,
                         gpu_shared_bytes: None,
+                        busiest_thread_percent: None,
                     })
                     .collect(),
             ),
@@ -3488,6 +3641,7 @@ mod tests {
                                 net_tx: None,
                                 gpu_dedicated: None,
                                 gpu_shared: None,
+                                thread: None,
                             })
                             .collect()
                     } else {

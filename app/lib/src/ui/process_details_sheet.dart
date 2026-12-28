@@ -10,6 +10,7 @@ import '../../l10n/generated/app_localizations.dart';
 import '../model/core_activity.dart';
 import '../model/monitor_controller.dart';
 import '../model/process_actions.dart';
+import '../model/process_arrangement.dart' show fullThreadPercent;
 import '../model/process_history.dart';
 import '../rust/api/monitor.dart';
 import '../util/format.dart';
@@ -547,6 +548,8 @@ class _ProcessDetailsSheetState extends State<ProcessDetailsSheet> {
       decimalDigits: 1,
     ).format(busyCores(p.cpuPercent, total));
     final use = ended ? null : _coreUse;
+    final thread = ended ? null : p.busiestThreadPercent;
+    final threadFull = (thread ?? 0) >= fullThreadPercent;
     final allowed = _allowed?.toSet();
     final muted = theme.textTheme.bodySmall?.copyWith(
       color: theme.colorScheme.onSurfaceVariant,
@@ -575,6 +578,40 @@ class _ProcessDetailsSheetState extends State<ProcessDetailsSheet> {
               ended ? '–' : l10n.coresBusy(busy, '$total'),
               key: const Key('details-cores-busy'),
               style: AppText.caption(context),
+            ),
+          ],
+        ),
+        const SizedBox(height: Space.xs),
+        // The total hides a single full thread; always here, so nothing
+        // moves when it fills up.
+        Row(
+          children: [
+            Text(l10n.busiestThread, style: muted),
+            const SizedBox(width: Space.xs),
+            Tooltip(
+              message: l10n.busiestThreadHint,
+              constraints: const BoxConstraints(maxWidth: 320),
+              child: Icon(
+                Icons.info_outline,
+                size: 14,
+                color: theme.colorScheme.onSurfaceVariant,
+              ),
+            ),
+            const SizedBox(width: Space.sm),
+            Expanded(
+              child: Text(
+                thread == null
+                    ? '–'
+                    : threadFull
+                    ? l10n.busiestThreadFull(formatPercent(thread, locale))
+                    : l10n.busiestThreadValue(formatPercent(thread, locale)),
+                key: const Key('details-busiest-thread'),
+                textAlign: TextAlign.right,
+                style: AppText.caption(context)?.copyWith(
+                  color: threadFull ? colors.cpu : null,
+                  fontWeight: threadFull ? FontWeight.w700 : null,
+                ),
+              ),
             ),
           ],
         ),

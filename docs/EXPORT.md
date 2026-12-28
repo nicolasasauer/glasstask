@@ -62,6 +62,7 @@ Fractions (percentages) have at most two decimals; byte counts and rates are who
 | `executable` | Full path of the program file; empty if it can't be read (other users' processes) |
 | `gpu_dedicated_bytes` | Graphics memory on the card (VRAM); empty where not reported. On Windows at most what is in use on the card, as Windows can count too much for a process |
 | `gpu_shared_bytes` | Main memory the GPU uses for the process; empty where not reported |
+| `busiest_thread_percent` | Load of the process's busiest thread in percent of **one** logical processor, 0–100. Near 100, that thread holds the program back even where `cpu_percent` is low; empty if unknown (macOS; on Linux also processes that use next to no CPU) |
 
 ### System history (`system_history`)
 
@@ -94,7 +95,7 @@ of each moment (the top ones by CPU, memory, disk, GPU, graphics memory, network
 |---|---|
 | `time_utc` | The moment (or the start of the minute), ISO 8601 in UTC |
 | `timestamp_ms` | The same, milliseconds since 1970-01-01 UTC |
-| `minute_summary` | `true`: a one-minute summary from the downsampled history (average CPU and disk; highest memory, GPU, graphics memory and not-in-RAM); `false`: one moment |
+| `minute_summary` | `true`: a one-minute summary from the downsampled history (average CPU, disk and busiest thread; highest memory, GPU, graphics memory and not-in-RAM); `false`: one moment |
 | `pid` | Process ID |
 | `name` | Process name |
 | `cpu_percent` | Share of the whole machine's CPU capacity, 0–100 |
@@ -104,6 +105,7 @@ of each moment (the top ones by CPU, memory, disk, GPU, graphics memory, network
 | `not_in_ram_bytes` | Memory not in RAM; empty if unknown |
 | `gpu_dedicated_bytes` | Graphics memory on the card (VRAM); empty where not reported. On Windows at most what is in use on the card, as Windows can count too much for a process |
 | `gpu_shared_bytes` | Main memory the GPU uses for the process; empty where not reported |
+| `busiest_thread_percent` | Load of the process's busiest thread in percent of **one** logical processor, 0–100. Near 100, that thread holds the program back even where `cpu_percent` is low; empty if unknown (macOS; on Linux also processes that use next to no CPU) |
 
 With the background service installed, the history it recorded while the app was closed is included.
 

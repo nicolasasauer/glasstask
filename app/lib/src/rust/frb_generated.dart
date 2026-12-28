@@ -4039,8 +4039,8 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   ProcessSample dco_decode_process_sample(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     final arr = raw as List<dynamic>;
-    if (arr.length != 15)
-      throw Exception('unexpected arr length: expect 15 but see ${arr.length}');
+    if (arr.length != 16)
+      throw Exception('unexpected arr length: expect 16 but see ${arr.length}');
     return ProcessSample(
       pid: dco_decode_u_32(arr[0]),
       parentPid: dco_decode_opt_box_autoadd_u_32(arr[1]),
@@ -4057,6 +4057,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       netSentBytesPerSec: dco_decode_opt_box_autoadd_i_64(arr[12]),
       gpuDedicatedBytes: dco_decode_opt_box_autoadd_i_64(arr[13]),
       gpuSharedBytes: dco_decode_opt_box_autoadd_i_64(arr[14]),
+      busiestThreadPercent: dco_decode_opt_box_autoadd_f_32(arr[15]),
     );
   }
 
@@ -6361,6 +6362,9 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     var var_netSentBytesPerSec = sse_decode_opt_box_autoadd_i_64(deserializer);
     var var_gpuDedicatedBytes = sse_decode_opt_box_autoadd_i_64(deserializer);
     var var_gpuSharedBytes = sse_decode_opt_box_autoadd_i_64(deserializer);
+    var var_busiestThreadPercent = sse_decode_opt_box_autoadd_f_32(
+      deserializer,
+    );
     return ProcessSample(
       pid: var_pid,
       parentPid: var_parentPid,
@@ -6377,6 +6381,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       netSentBytesPerSec: var_netSentBytesPerSec,
       gpuDedicatedBytes: var_gpuDedicatedBytes,
       gpuSharedBytes: var_gpuSharedBytes,
+      busiestThreadPercent: var_busiestThreadPercent,
     );
   }
 
@@ -8594,6 +8599,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     sse_encode_opt_box_autoadd_i_64(self.netSentBytesPerSec, serializer);
     sse_encode_opt_box_autoadd_i_64(self.gpuDedicatedBytes, serializer);
     sse_encode_opt_box_autoadd_i_64(self.gpuSharedBytes, serializer);
+    sse_encode_opt_box_autoadd_f_32(self.busiestThreadPercent, serializer);
   }
 
   @protected

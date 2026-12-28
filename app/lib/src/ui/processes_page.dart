@@ -463,6 +463,8 @@ class _ProcessesPageState extends State<ProcessesPage> {
             ProcessColumn.gpuMemory,
             ProcessColumn.gpuShared,
           ],
+          if (!processes.any((p) => p.busiestThreadPercent != null))
+            ProcessColumn.thread,
           if (!processes.any((p) => p.swapBytes != null)) ProcessColumn.swap,
           // Windows without administrator rights or the service.
           if (!processes.any((p) => p.netReceivedBytesPerSec != null)) ...[
@@ -758,6 +760,7 @@ String columnLabel(
 }) => switch (c) {
   ProcessColumn.pid => l10n.columnPid,
   ProcessColumn.cpu => l10n.columnCpu,
+  ProcessColumn.thread => l10n.columnThread,
   ProcessColumn.memory => l10n.columnMemory,
   ProcessColumn.disk => l10n.columnDisk,
   ProcessColumn.diskRead => l10n.columnDiskRead,
@@ -1012,6 +1015,7 @@ class _HeaderRow extends StatelessWidget {
               c.sortKey,
               width: c.width,
               tooltip: switch (c) {
+                ProcessColumn.thread => l10n.busiestThreadHint,
                 ProcessColumn.swap =>
                   windows ? l10n.notInRamHint : l10n.swapColumnHint,
                 ProcessColumn.gpuMemory ||
@@ -1099,6 +1103,16 @@ class _ProcessRow extends StatelessWidget {
         fraction: r.cpuPercent / 100,
         color: colors.cpu,
         label: formatPercentPrecise(r.cpuPercent, locale),
+        mark: r.threadFull
+            ? l10n.threadFullMark(
+                formatPercent(r.busiestThreadPercent!, locale),
+              )
+            : null,
+      ),
+      ProcessColumn.thread => right(
+        r.busiestThreadPercent == null
+            ? '–'
+            : formatPercent(r.busiestThreadPercent!, locale),
       ),
       ProcessColumn.memory => _BarCell(
         fraction: memoryTotal == 0 ? 0 : r.memoryBytes / memoryTotal,
@@ -1385,11 +1399,16 @@ class _BarCell extends StatelessWidget {
     required this.fraction,
     required this.color,
     required this.label,
+    this.mark,
   });
 
   final double fraction;
   final Color color;
   final String label;
+
+  /// Marks the value with a small icon at the left, where there is room
+  /// anyway, so nothing moves as it comes and goes; this is its tooltip.
+  final String? mark;
 
   static const _barHeight = 3.0;
   static const _barGap = 2.0;
@@ -1406,13 +1425,33 @@ class _BarCell extends StatelessWidget {
         crossAxisAlignment: CrossAxisAlignment.end,
         children: [
           const SizedBox(height: _barGap + _barHeight),
-          Text(
-            label,
-            maxLines: 1,
-            softWrap: false,
-            overflow: TextOverflow.fade,
-            style: Theme.of(context).textTheme.bodyMedium
-                ?.copyWith(fontFeatures: const [FontFeature.tabularFigures()]),
+          Row(
+            children: [
+              if (mark case final mark?)
+                Tooltip(
+                  message: mark,
+                  constraints: const BoxConstraints(maxWidth: 320),
+                  child: Icon(
+                    Icons.memory,
+                    key: const Key('thread-full'),
+                    size: 14,
+                    color: color,
+                    semanticLabel: mark,
+                  ),
+                ),
+              Expanded(
+                child: Text(
+                  label,
+                  textAlign: TextAlign.right,
+                  maxLines: 1,
+                  softWrap: false,
+                  overflow: TextOverflow.fade,
+                  style: Theme.of(context).textTheme.bodyMedium?.copyWith(
+                    fontFeatures: const [FontFeature.tabularFigures()],
+                  ),
+                ),
+              ),
+            ],
           ),
           const SizedBox(height: _barGap),
           ClipRRect(

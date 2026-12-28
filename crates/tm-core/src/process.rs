@@ -34,6 +34,12 @@ pub struct ProcessSnapshot {
     /// isn't known (see [`crate::gpu::GpuMemory`]).
     pub gpu_dedicated_bytes: Option<u64>,
     pub gpu_shared_bytes: Option<u64>,
+    /// Load of the process's busiest thread, in percent of **one** logical
+    /// processor (0–100): near 100, that thread holds the program back even
+    /// where [`ProcessSnapshot::cpu_percent`] is low. `None` where it isn't
+    /// known, and on Linux for processes that use next to no CPU (see
+    /// [`crate::thread_load`]).
+    pub busiest_thread_percent: Option<f32>,
 }
 
 impl ProcessSnapshot {
@@ -65,6 +71,7 @@ impl ProcessSnapshot {
             net_sent_bytes_per_sec: None,
             gpu_dedicated_bytes: None,
             gpu_shared_bytes: None,
+            busiest_thread_percent: None,
         }
     }
 }

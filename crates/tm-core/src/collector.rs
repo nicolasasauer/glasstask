@@ -11,6 +11,7 @@ use crate::nt_process::NtProcess;
 use crate::process::is_listed;
 use crate::process_disk::ProcessDiskReader;
 use crate::process_net::{NetCoverage, ProcessNetReader};
+use crate::thread_load::{ThreadTracker, Threads};
 use crate::{
     CpuSnapshot, DriveReader, GpuReader, MemorySnapshot, NetworkReader, PagingReader,
     ProcessSnapshot, SensorReader, SystemSnapshot,
@@ -56,9 +57,9 @@ pub struct Collector {
     service_net: Option<PathBuf>,
     /// Real disk traffic per process (Windows), where these rights allow it.
     process_disk: Option<ProcessDiskReader>,
-    /// The thread list read with the process counters at the last process
-    /// refresh, for [`Collector::process_disk`].
-    threads: crate::nt_process::Threads,
+    /// The threads at the last two process refreshes, for the busiest thread
+    /// of each process and for [`Collector::process_disk`].
+    threads: ThreadTracker,
 }
 
 impl Collector {
@@ -203,7 +204,7 @@ impl Collector {
             return true;
         }
         let reading = match (&mut self.process_disk, &self.service_net) {
-            (Some(r), _) => Some(r.read(&self.threads)),
+            (Some(r), _) => Some(r.read(self.threads.threads())),
             (None, Some(dir)) => {
                 crate::process_disk::read_live(dir, now_ms(), SERVICE_NET_MAX_AGE_MS)
             }
@@ -246,6 +247,45 @@ impl Collector {
         }
     }
 
+    /// The threads of process `pid` with their load between the last two
+    /// process refreshes, the busiest first; empty where unknown.
+    pub fn threads_of(&self, pid: u32) -> Vec<crate::ThreadLoad> {
+        self.threads.of_process(pid)
+    }
+
+    /// Fills in each process's busiest thread. `threads` are all threads
+    /// (Windows), read at `at`; on Linux they are read here.
+    fn apply_threads(
+        &mut self,
+        list: &mut [ProcessSnapshot],
+        mut threads: Threads,
+        at: Instant,
+        elapsed: Option<Duration>,
+        cpu_count: usize,
+    ) {
+        let mut at = at;
+        if cfg!(target_os = "linux") {
+            // Of all processes at first and after a long pause, so the next
+            // reading has something to compare with; then only of those
+            // whose threads can be busy at all.
+            let all = elapsed.is_none_or(|e| e > THREADS_MAX_GAP);
+            at = Instant::now();
+            threads = crate::thread_load::read_processes(
+                list.iter()
+                    .filter(|p| {
+                        all || p.cpu_percent * cpu_count as f32
+                            >= crate::thread_load::LOOK_INTO_PERCENT
+                    })
+                    .map(|p| p.pid),
+            );
+        }
+        self.threads.update(threads, at);
+        let busiest = self.threads.busiest_per_process();
+        for p in list.iter_mut() {
+            p.busiest_thread_percent = busiest.get(&p.pid).copied();
+        }
+    }
+
     fn refresh_processes(&mut self) -> Vec<ProcessSnapshot> {
         // From the start of one refresh to the next: a refresh that takes a
         // good part of the tick (thousands of processes, a slow machine)
@@ -265,8 +305,8 @@ impl Collector {
         self.last_process_refresh = Some(now);
 
         let cpu_count = self.system.cpus().len();
+        let threads_at = Instant::now();
         let (nt, threads) = crate::nt_process::read_with_threads();
-        self.threads = threads;
         let own_cpu = cfg!(any(target_os = "linux", target_os = "android"));
         // Linux derives start times from the boot time, which moves when the
         // clock is stepped; actions compare with a fresh reading.
@@ -315,9 +355,14 @@ impl Collector {
         // than the memory in use.
         crate::nt_process::use_private_working_set(&mut list, &nt);
         self.nt_before = nt;
+        self.apply_threads(&mut list, threads, threads_at, elapsed, cpu_count);
         list
     }
 }
+
+/// After a longer pause between two process refreshes, the threads of all
+/// processes are read again (Linux, see `Collector::apply_threads`).
+const THREADS_MAX_GAP: Duration = Duration::from_secs(5);
 
 /// How old the background service's reading of the traffic per process
 /// may be (it writes one a second).
@@ -584,6 +629,7 @@ mod tests {
             net_sent_bytes_per_sec: None,
             gpu_dedicated_bytes: None,
             gpu_shared_bytes: None,
+            busiest_thread_percent: None,
         };
         let card = |engines: Vec<GpuEngine>| GpuSnapshot {
             id: "0000:01:00.0".into(),
