@@ -325,6 +325,33 @@ class AppLocalizationsDe extends AppLocalizations {
   String get columnGpu => 'GPU';
 
   @override
+  String get columnGpuMemory => 'GPU-Speicher';
+
+  @override
+  String get columnGpuShared => 'GPU gemeinsam';
+
+  @override
+  String get columnGpuMemoryHint =>
+      'Der Grafikspeicher des Programms. GPU-Speicher sitzt auf der Karte (VRAM); gemeinsam ist Arbeitsspeicher, den die GPU dafür nutzt und der deutlich langsamer ist – wächst er in einem Spiel, ist die Karte vermutlich voll.';
+
+  @override
+  String gpuMemorySplit(String dedicated, String shared) {
+    return 'Auf der Karte $dedicated · Gemeinsam $shared';
+  }
+
+  @override
+  String get gpuMemoryDedicated => 'GPU-Speicher (VRAM)';
+
+  @override
+  String get gpuMemoryShared => 'GPU-Speicher (gemeinsam)';
+
+  @override
+  String get gpuMemoryByApp => 'Grafikspeicher je App';
+
+  @override
+  String get gpuMemoryNone => 'Gerade nutzt keine App Grafikspeicher.';
+
+  @override
   String perSecond(String value) {
     return '$value/s';
   }

@@ -375,6 +375,11 @@ class ProcessSample {
   final PlatformInt64? netReceivedBytesPerSec;
   final PlatformInt64? netSentBytesPerSec;
 
+  /// Graphics memory in bytes: on the card ("dedicated", VRAM) and in main
+  /// memory used by the GPU ("shared"). `None` where unknown.
+  final PlatformInt64? gpuDedicatedBytes;
+  final PlatformInt64? gpuSharedBytes;
+
   const ProcessSample({
     required this.pid,
     this.parentPid,
@@ -389,6 +394,8 @@ class ProcessSample {
     this.swapBytes,
     this.netReceivedBytesPerSec,
     this.netSentBytesPerSec,
+    this.gpuDedicatedBytes,
+    this.gpuSharedBytes,
   });
 
   @override
@@ -405,7 +412,9 @@ class ProcessSample {
       startTimeS.hashCode ^
       swapBytes.hashCode ^
       netReceivedBytesPerSec.hashCode ^
-      netSentBytesPerSec.hashCode;
+      netSentBytesPerSec.hashCode ^
+      gpuDedicatedBytes.hashCode ^
+      gpuSharedBytes.hashCode;
 
   @override
   bool operator ==(Object other) =>
@@ -424,7 +433,9 @@ class ProcessSample {
           startTimeS == other.startTimeS &&
           swapBytes == other.swapBytes &&
           netReceivedBytesPerSec == other.netReceivedBytesPerSec &&
-          netSentBytesPerSec == other.netSentBytesPerSec;
+          netSentBytesPerSec == other.netSentBytesPerSec &&
+          gpuDedicatedBytes == other.gpuDedicatedBytes &&
+          gpuSharedBytes == other.gpuSharedBytes;
 }
 
 /// Where a temperature is measured.

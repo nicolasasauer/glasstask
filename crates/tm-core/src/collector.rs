@@ -139,6 +139,7 @@ impl Collector {
         let gpu = processes_due.then(|| self.gpus.read());
         if let (Some(list), Some(gpu)) = (&mut processes, &gpu) {
             apply_gpu(list, gpu);
+            apply_gpu_memory(list, gpu);
         }
         // Paging rates are averages, so reading them as often as the process
         // list is enough and keeps the 100 ms tick cheap.
@@ -364,6 +365,19 @@ fn apply_gpu(list: &mut [ProcessSnapshot], gpu: &crate::gpu::GpuReading) {
     }
 }
 
+/// Each process's graphics memory; unknown stays unknown instead of 0.
+fn apply_gpu_memory(list: &mut [ProcessSnapshot], gpu: &crate::gpu::GpuReading) {
+    for p in list.iter_mut() {
+        let memory = gpu
+            .memory_per_process
+            .get(&p.pid)
+            .copied()
+            .or_else(|| gpu.memory_covers_all.then(Default::default));
+        p.gpu_dedicated_bytes = memory.map(|m| m.dedicated);
+        p.gpu_shared_bytes = memory.map(|m| m.shared);
+    }
+}
+
 /// `start_s`, computed by sysinfo from the boot time `boot_then`, as it
 /// reads with the boot time `boot_now` (they differ after a clock step).
 fn shift_start(start_s: u64, boot_then: u64, boot_now: u64) -> u64 {
@@ -568,6 +582,8 @@ mod tests {
             swap_bytes: None,
             net_received_bytes_per_sec: None,
             net_sent_bytes_per_sec: None,
+            gpu_dedicated_bytes: None,
+            gpu_shared_bytes: None,
         };
         let card = |engines: Vec<GpuEngine>| GpuSnapshot {
             id: "0000:01:00.0".into(),
@@ -583,8 +599,7 @@ mod tests {
         let mut list = vec![process(1)];
         let nvidia = GpuReading {
             gpus: vec![card(Vec::new())],
-            per_process: HashMap::new(),
-            sensors: None,
+            ..Default::default()
         };
         apply_gpu(&mut list, &nvidia);
         assert_eq!(list[0].gpu_percent, None, "unknown, not 0 %");
@@ -603,11 +618,30 @@ mod tests {
             }])],
             per_process: HashMap::from([(1, 30.0)]),
             sensors: None,
+            memory_per_process: HashMap::from([(
+                1,
+                crate::GpuMemory {
+                    dedicated: 700,
+                    shared: 50,
+                },
+            )]),
+            memory_covers_all: false,
         };
         let mut list = vec![process(1), process(2)];
         apply_gpu(&mut list, &amd);
         assert_eq!(list[0].gpu_percent, Some(30.0));
         assert_eq!(list[1].gpu_percent, Some(0.0));
+
+        apply_gpu_memory(&mut list, &amd);
+        assert_eq!(list[0].gpu_dedicated_bytes, Some(700));
+        assert_eq!(list[0].gpu_shared_bytes, Some(50));
+        assert_eq!(list[1].gpu_dedicated_bytes, None, "unknown, not 0");
+        let windows = GpuReading {
+            memory_covers_all: true,
+            ..amd
+        };
+        apply_gpu_memory(&mut list, &windows);
+        assert_eq!(list[1].gpu_dedicated_bytes, Some(0), "every process listed");
     }
 
     #[test]

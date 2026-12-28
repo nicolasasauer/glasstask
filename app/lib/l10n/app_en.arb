@@ -273,6 +273,46 @@
   "columnMemory": "Memory",
   "columnDisk": "Disk",
   "columnGpu": "GPU",
+  "columnGpuMemory": "GPU memory",
+  "@columnGpuMemory": {
+    "description": "Process list column: graphics memory on the card"
+  },
+  "columnGpuShared": "GPU shared",
+  "@columnGpuShared": {
+    "description": "Process list column: main memory used by the GPU"
+  },
+  "columnGpuMemoryHint": "The program's graphics memory. GPU memory is on the card (VRAM); shared is main memory the GPU uses for it, which is much slower – if it grows in a game, the card is probably full.",
+  "@columnGpuMemoryHint": {
+    "description": "Process list: tooltip of the graphics memory columns"
+  },
+  "gpuMemorySplit": "On the card {dedicated} · Shared {shared}",
+  "@gpuMemorySplit": {
+    "description": "Process list: tooltip of a process's graphics memory",
+    "placeholders": {
+      "dedicated": {
+        "type": "String"
+      },
+      "shared": {
+        "type": "String"
+      }
+    }
+  },
+  "gpuMemoryDedicated": "GPU memory (VRAM)",
+  "@gpuMemoryDedicated": {
+    "description": "Process details, comparison and GPU page: a program's graphics memory on the card"
+  },
+  "gpuMemoryShared": "GPU memory (shared)",
+  "@gpuMemoryShared": {
+    "description": "Process details, comparison and GPU page: main memory the GPU uses for a program"
+  },
+  "gpuMemoryByApp": "Graphics memory by app",
+  "@gpuMemoryByApp": {
+    "description": "GPU page: title of the list of apps with the most graphics memory"
+  },
+  "gpuMemoryNone": "No app uses graphics memory right now.",
+  "@gpuMemoryNone": {
+    "description": "GPU page: the list of apps is empty"
+  },
   "perSecond": "{value}/s",
   "@perSecond": {
     "placeholders": {

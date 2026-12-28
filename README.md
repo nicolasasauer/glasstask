@@ -61,7 +61,8 @@ Windows and Linux, no admin rights needed:
   signed the program (Windows), its recent CPU and memory, how many cores it keeps busy (and on Linux which);
   suspend/resume, choose CPU cores, look it up online.
 - Memory pressure in plain words, commit charge, and how much of each process is out of RAM.
-- Network connections per process, disk active time per drive, GPU per engine and video memory.
+- Network connections per process, disk active time per drive, GPU per engine, and video
+  memory in total and per app.
 - Who is locking a file, startup programs, services, a storage analyser with cleanup suggestions that
   remembers earlier analyses and shows which folders grew since (caches marked).
 - A page that says what works on this computer and what the optional background service adds.

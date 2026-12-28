@@ -197,17 +197,20 @@ pub fn definitions() -> Vec<Value> {
         (
             "list_processes",
             "List processes",
-            "The running processes with CPU (share of the whole machine, 0–100), memory, disk \
-             and GPU use, sorted by what is asked. Optionally filtered by name or grouped by \
+            "The running processes with CPU (share of the whole machine, 0–100), memory, disk, \
+             GPU and video memory use, sorted by what is asked. Optionally filtered by name or grouped by \
              program (one entry for all browser processes, for example). \
              cpu_unattributed_percent is the CPU no listed process explains (the kernel, \
              processes that came and went between readings). This app's own processes are \
              marked self. GPU use is a process's busiest engine (3D, compute, copy, video). \
+             video_memory_mib is its memory on the graphics card, shared_video_memory_mib the \
+             main memory the GPU uses for it (much slower; it grows when the card is full); \
+             both are missing where the system doesn't report them. \
              On Windows, not_in_ram_mib is private memory outside RAM – paged out, compressed \
              or reserved but never touched – an upper bound, not page-file use; on Linux, \
              swapped_mib is the memory in swap.",
             json!({"type": "object", "properties": {
-                "sort_by": {"type": "string", "enum": ["cpu", "memory", "disk", "gpu"], "default": "cpu"},
+                "sort_by": {"type": "string", "enum": ["cpu", "memory", "disk", "gpu", "gpu_memory"], "default": "cpu"},
                 "name": {"type": "string", "description": "Only processes whose name contains this (any case)."},
                 "group_by_program": {"type": "boolean", "default": false},
                 "limit": limit(15, 200),
@@ -257,7 +260,7 @@ pub fn definitions() -> Vec<Value> {
             json!({"type": "object", "required": ["minutes_ago"], "properties": {
                 "minutes_ago": {"type": "number", "minimum": 0,
                                 "description": "How many minutes ago the moment was."},
-                "sort_by": {"type": "string", "enum": ["cpu", "memory", "disk", "gpu", "network"], "default": "cpu"},
+                "sort_by": {"type": "string", "enum": ["cpu", "memory", "disk", "gpu", "gpu_memory", "network"], "default": "cpu"},
                 "limit": limit(10, 100),
             }}),
         ),
@@ -675,6 +678,35 @@ fn gpu_history(devices: &[DeviceSeries], from: u64, span: u64) -> Vec<Value> {
         .collect()
 }
 
+/// Graphics memory of a process or program in bytes, on the card and in
+/// main memory; `None` where the system doesn't report it.
+#[derive(Clone, Copy, Default)]
+struct VideoMemory(Option<u64>, Option<u64>);
+
+impl VideoMemory {
+    fn of(p: &tm_core::ProcessSnapshot) -> Self {
+        Self(p.gpu_dedicated_bytes, p.gpu_shared_bytes)
+    }
+
+    fn total(self) -> u64 {
+        self.0.unwrap_or(0) + self.1.unwrap_or(0)
+    }
+
+    /// Adds `other`; what neither knows stays unknown.
+    fn add(&mut self, other: Self) {
+        let sum = |a: Option<u64>, b: Option<u64>| match (a, b) {
+            (None, None) => None,
+            _ => Some(a.unwrap_or(0) + b.unwrap_or(0)),
+        };
+        *self = Self(sum(self.0, other.0), sum(self.1, other.1));
+    }
+
+    fn put(self, m: &mut Map<String, Value>) {
+        put(m, "video_memory_mib", self.0.map(mib));
+        put(m, "shared_video_memory_mib", self.1.map(mib));
+    }
+}
+
 fn list_processes(args: &Value, ctx: &mut Context) -> Result<Value, String> {
     let s = ctx.snapshot()?;
     let sort = str_arg(args, "sort_by").unwrap_or("cpu");
@@ -691,7 +723,8 @@ fn list_processes(args: &Value, ctx: &mut Context) -> Result<Value, String> {
         })
         .collect();
 
-    let key = |cpu: f32, mem: u64, disk: u64, gpu: Option<f32>| match sort {
+    let key = |cpu: f32, mem: u64, disk: u64, gpu: Option<f32>, vram: VideoMemory| match sort {
+        "gpu_memory" => vram.total() as f64,
         "memory" => mem as f64,
         "disk" => disk as f64,
         "gpu" => f64::from(gpu.unwrap_or(0.0)),
@@ -709,6 +742,7 @@ fn list_processes(args: &Value, ctx: &mut Context) -> Result<Value, String> {
             mem: u64,
             disk: u64,
             gpu: Option<f32>,
+            vram: VideoMemory,
         }
         let mut groups: HashMap<String, Group> = HashMap::new();
         for p in &list {
@@ -719,6 +753,7 @@ fn list_processes(args: &Value, ctx: &mut Context) -> Result<Value, String> {
                 mem: 0,
                 disk: 0,
                 gpu: None,
+                vram: VideoMemory::default(),
             });
             g.pids.push(p.pid);
             g.cpu += p.cpu_percent;
@@ -727,10 +762,12 @@ fn list_processes(args: &Value, ctx: &mut Context) -> Result<Value, String> {
             if let Some(v) = p.gpu_percent {
                 g.gpu = Some(g.gpu.unwrap_or(0.0) + v);
             }
+            g.vram.add(VideoMemory::of(p));
         }
         let mut groups: Vec<Group> = groups.into_values().collect();
         groups.sort_by(|a, b| {
-            key(b.cpu, b.mem, b.disk, b.gpu).total_cmp(&key(a.cpu, a.mem, a.disk, a.gpu))
+            key(b.cpu, b.mem, b.disk, b.gpu, b.vram)
+                .total_cmp(&key(a.cpu, a.mem, a.disk, a.gpu, a.vram))
         });
         let total = groups.len();
         return Ok(json!({
@@ -745,6 +782,7 @@ fn list_processes(args: &Value, ctx: &mut Context) -> Result<Value, String> {
                 m.insert("memory_mib".into(), json!(mib(g.mem)));
                 m.insert("disk_kib_per_s".into(), json!(kib(g.disk)));
                 put(&mut m, "gpu_percent", g.gpu.map(r1));
+                g.vram.put(&mut m);
                 mark_own(&mut m, &g.name);
                 Value::Object(m)
             }).collect::<Vec<_>>(),
@@ -758,12 +796,14 @@ fn list_processes(args: &Value, ctx: &mut Context) -> Result<Value, String> {
             b.memory_bytes,
             b.disk_read_bytes_per_sec + b.disk_write_bytes_per_sec,
             b.gpu_percent,
+            VideoMemory::of(b),
         )
         .total_cmp(&key(
             a.cpu_percent,
             a.memory_bytes,
             a.disk_read_bytes_per_sec + a.disk_write_bytes_per_sec,
             a.gpu_percent,
+            VideoMemory::of(a),
         ))
     });
     let total = list.len();
@@ -779,6 +819,7 @@ fn list_processes(args: &Value, ctx: &mut Context) -> Result<Value, String> {
             m.insert("disk_read_kib_per_s".into(), json!(kib(p.disk_read_bytes_per_sec)));
             m.insert("disk_write_kib_per_s".into(), json!(kib(p.disk_write_bytes_per_sec)));
             put(&mut m, "gpu_percent", p.gpu_percent.map(r1));
+            VideoMemory::of(p).put(&mut m);
             put(&mut m, NOT_IN_RAM, p.swap_bytes.map(mib));
             put(&mut m, "network_received_kib_per_s", p.net_received_bytes_per_sec.map(kib));
             put(&mut m, "network_sent_kib_per_s", p.net_sent_bytes_per_sec.map(kib));
@@ -982,6 +1023,7 @@ fn processes_at(args: &Value, ctx: &Context, settings: &McpSettings) -> Result<V
             "memory" => p.memory as f64,
             "disk" => p.disk as f64,
             "gpu" => f64::from(p.gpu.unwrap_or(0.0)),
+            "gpu_memory" => VideoMemory(p.gpu_dedicated, p.gpu_shared).total() as f64,
             "network" => (p.net_rx.unwrap_or(0) + p.net_tx.unwrap_or(0)) as f64,
             _ => f64::from(p.cpu),
         };
@@ -997,6 +1039,7 @@ fn processes_at(args: &Value, ctx: &Context, settings: &McpSettings) -> Result<V
                 m.insert("memory_mib".into(), json!(mib(p.memory)));
                 m.insert("disk_kib_per_s".into(), json!(kib(p.disk)));
                 put(&mut m, "gpu_percent", p.gpu.map(r1));
+                VideoMemory(p.gpu_dedicated, p.gpu_shared).put(&mut m);
                 put(&mut m, NOT_IN_RAM, p.swap.map(mib));
                 put(&mut m, "network_received_kib_per_s", p.net_rx.map(kib));
                 put(&mut m, "network_sent_kib_per_s", p.net_tx.map(kib));
@@ -1469,9 +1512,26 @@ mod tests {
             swap_bytes: None,
             net_received_bytes_per_sec: None,
             net_sent_bytes_per_sec: None,
+            gpu_dedicated_bytes: None,
+            gpu_shared_bytes: None,
         };
         assert!((unattributed_cpu(62.9, &[p(0.2), p(0.1)]) - 62.6).abs() < 1e-3);
         assert_eq!(unattributed_cpu(5.0, &[p(4.0), p(3.0)]), 0.0);
+    }
+
+    #[test]
+    fn video_memory_adds_up_and_stays_unknown() {
+        const MIB: u64 = 1 << 20;
+        let fields = |v: VideoMemory| {
+            let mut m = Map::new();
+            v.put(&mut m);
+            Value::Object(m)
+        };
+        let mut game = VideoMemory(Some(3000 * MIB), None);
+        game.add(VideoMemory(Some(500 * MIB), None));
+        assert_eq!(game.total(), 3500 * MIB);
+        assert_eq!(fields(game), json!({"video_memory_mib": mib(3500 * MIB)}));
+        assert_eq!(fields(VideoMemory::default()), json!({}), "missing, not 0");
     }
 
     #[test]
