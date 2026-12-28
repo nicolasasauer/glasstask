@@ -3650,7 +3650,7 @@ abstract class AppLocalizations {
   /// MCP dialog: master switch subtitle
   ///
   /// In en, this message translates to:
-  /// **'System, processes, the history and measurements – nothing is ended, changed or deleted.'**
+  /// **'Assistants see the system, processes and history, and can measure a program. They write, change and delete nothing.'**
   String get mcpReadHint;
 
   /// MCP dialog: list of commands
@@ -3908,13 +3908,13 @@ abstract class AppLocalizations {
   /// MCP command
   ///
   /// In en, this message translates to:
-  /// **'Measurement: export'**
+  /// **'Save a measurement'**
   String get mcpToolMeasurementExport;
 
   /// MCP command
   ///
   /// In en, this message translates to:
-  /// **'Saves a measurement as a new CSV or JSON file in Documents/GlassTask'**
+  /// **'Writes a new CSV or JSON file to Documents/GlassTask, never over an existing one. If the assistant closes first, an unsaved measurement is saved there too'**
   String get mcpToolMeasurementExportHint;
 
   /// Button in the header that jumps to the process search (Ctrl+F is shown beside it).
@@ -4142,8 +4142,50 @@ abstract class AppLocalizations {
   /// Settings: MCP state
   ///
   /// In en, this message translates to:
-  /// **'Reading and changing allowed · {count} of {total} commands'**
+  /// **'Reading and writing allowed · {count} of {total} commands'**
   String mcpSettingsWrite(int count, int total);
+
+  /// MCP dialog: group of commands that only read
+  ///
+  /// In en, this message translates to:
+  /// **'Read'**
+  String get mcpGroupRead;
+
+  /// MCP dialog: what the reading commands do
+  ///
+  /// In en, this message translates to:
+  /// **'Only look things up'**
+  String get mcpGroupReadHint;
+
+  /// MCP dialog: group of measurement commands
+  ///
+  /// In en, this message translates to:
+  /// **'Measure'**
+  String get mcpGroupMeasure;
+
+  /// MCP dialog: what the measurement commands do
+  ///
+  /// In en, this message translates to:
+  /// **'Record one program, in memory only. Saving it as a file is under “Write”'**
+  String get mcpGroupMeasureHint;
+
+  /// MCP dialog: group of commands that write something
+  ///
+  /// In en, this message translates to:
+  /// **'Write'**
+  String get mcpGroupWrite;
+
+  /// MCP dialog: what the writing commands do
+  ///
+  /// In en, this message translates to:
+  /// **'The only commands that write anything: notes in GlassTask\'s history and new files with measurements'**
+  String get mcpGroupWriteHint;
+
+  /// MCP dialog: state of the writing commands while only reading is allowed
+  ///
+  /// In en, this message translates to:
+  /// **'Off – needs “Read and write”'**
+  String get mcpGroupWriteOff;
 
   /// MCP dialog: access level heading
   ///
@@ -4166,7 +4208,7 @@ abstract class AppLocalizations {
   /// MCP access level
   ///
   /// In en, this message translates to:
-  /// **'Read & write'**
+  /// **'Read and write'**
   String get mcpAccessReadWrite;
 
   /// MCP dialog: hint when off
@@ -6331,7 +6373,7 @@ abstract class AppLocalizations {
   /// MCP dialog: what read & write allows
   ///
   /// In en, this message translates to:
-  /// **'Reading, and adding notes to GlassTask\'s history. No program or file is ended, changed or deleted.'**
+  /// **'Also writes notes into GlassTask\'s history and saves measurements as new files. Programs and your existing files stay untouched.'**
   String get mcpWriteHint;
 
   /// MCP command
@@ -6343,7 +6385,7 @@ abstract class AppLocalizations {
   /// MCP command
   ///
   /// In en, this message translates to:
-  /// **'Puts a note with a time into the history (needs “Read & write”)'**
+  /// **'Writes a note with its time into GlassTask\'s history'**
   String get mcpToolAddNoteHint;
 
   /// Label: the hottest spot on a graphics chip

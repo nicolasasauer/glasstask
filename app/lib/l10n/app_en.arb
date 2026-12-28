@@ -2263,7 +2263,7 @@
   "@mcpIntro": {
     "description": "MCP dialog: intro"
   },
-  "mcpReadHint": "System, processes, the history and measurements – nothing is ended, changed or deleted.",
+  "mcpReadHint": "Assistants see the system, processes and history, and can measure a program. They write, change and delete nothing.",
   "@mcpReadHint": {
     "description": "MCP dialog: master switch subtitle"
   },
@@ -2448,11 +2448,11 @@
   "@mcpToolMeasurementResultHint": {
     "description": "MCP command"
   },
-  "mcpToolMeasurementExport": "Measurement: export",
+  "mcpToolMeasurementExport": "Save a measurement",
   "@mcpToolMeasurementExport": {
     "description": "MCP command"
   },
-  "mcpToolMeasurementExportHint": "Saves a measurement as a new CSV or JSON file in Documents/GlassTask",
+  "mcpToolMeasurementExportHint": "Writes a new CSV or JSON file to Documents/GlassTask, never over an existing one. If the assistant closes first, an unsaved measurement is saved there too",
   "@mcpToolMeasurementExportHint": {
     "description": "MCP command"
   },
@@ -2566,7 +2566,7 @@
       }
     }
   },
-  "mcpSettingsWrite": "Reading and changing allowed · {count} of {total} commands",
+  "mcpSettingsWrite": "Reading and writing allowed · {count} of {total} commands",
   "@mcpSettingsWrite": {
     "description": "Settings: MCP state",
     "placeholders": {
@@ -2577,6 +2577,34 @@
         "type": "int"
       }
     }
+  },
+  "mcpGroupRead": "Read",
+  "@mcpGroupRead": {
+    "description": "MCP dialog: group of commands that only read"
+  },
+  "mcpGroupReadHint": "Only look things up",
+  "@mcpGroupReadHint": {
+    "description": "MCP dialog: what the reading commands do"
+  },
+  "mcpGroupMeasure": "Measure",
+  "@mcpGroupMeasure": {
+    "description": "MCP dialog: group of measurement commands"
+  },
+  "mcpGroupMeasureHint": "Record one program, in memory only. Saving it as a file is under “Write”",
+  "@mcpGroupMeasureHint": {
+    "description": "MCP dialog: what the measurement commands do"
+  },
+  "mcpGroupWrite": "Write",
+  "@mcpGroupWrite": {
+    "description": "MCP dialog: group of commands that write something"
+  },
+  "mcpGroupWriteHint": "The only commands that write anything: notes in GlassTask's history and new files with measurements",
+  "@mcpGroupWriteHint": {
+    "description": "MCP dialog: what the writing commands do"
+  },
+  "mcpGroupWriteOff": "Off – needs “Read and write”",
+  "@mcpGroupWriteOff": {
+    "description": "MCP dialog: state of the writing commands while only reading is allowed"
   },
   "mcpAccess": "What assistants may do",
   "@mcpAccess": {
@@ -2590,7 +2618,7 @@
   "@mcpAccessRead": {
     "description": "MCP access level"
   },
-  "mcpAccessReadWrite": "Read & write",
+  "mcpAccessReadWrite": "Read and write",
   "@mcpAccessReadWrite": {
     "description": "MCP access level"
   },
@@ -3925,7 +3953,7 @@
   "@keyPause": {
     "description": "The Pause key"
   },
-  "mcpWriteHint": "Reading, and adding notes to GlassTask's history. No program or file is ended, changed or deleted.",
+  "mcpWriteHint": "Also writes notes into GlassTask's history and saves measurements as new files. Programs and your existing files stay untouched.",
   "@mcpWriteHint": {
     "description": "MCP dialog: what read & write allows"
   },
@@ -3933,7 +3961,7 @@
   "@mcpToolAddNote": {
     "description": "MCP command"
   },
-  "mcpToolAddNoteHint": "Puts a note with a time into the history (needs “Read & write”)",
+  "mcpToolAddNoteHint": "Writes a note with its time into GlassTask's history",
   "@mcpToolAddNoteHint": {
     "description": "MCP command"
   },

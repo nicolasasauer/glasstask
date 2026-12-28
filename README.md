@@ -131,15 +131,14 @@ An AI assistant on the same computer – Claude Desktop, Claude Code or any othe
 minutes ago?", "What is using the network?", "Which program keeps this file open?", "What fills my drive?" – and measure one program: "Record
 my game while I play, then tell me what was at its limit." The optional server `tm-mcp`
 ships next to the app in the Windows zip, the Linux archive and the macOS app; the Windows app package (MSIX) has it
-as the command `tm-mcp`. It needs no administrator rights. With the access level *Read* it **only reads** – system overview, processes and their details, connections, the history with its events, file
+as the command `tm-mcp`. It needs no administrator rights. With the access level *Read* it **writes nothing** – system overview, processes and their details, connections, frame rates, the history with its events, file
 users, startup programs, services and the storage analyses (how full each drive is, the folder tree of the last
-analysis level by level, and what grew between analyses) – and changes nothing. A measurement records one
+analysis level by level, and what grew between analyses) – and can measure one program. A measurement records one
 program's CPU, memory, GPU, disk and network use every second (or the interval you ask for) until it is stopped,
-and sums it up (average, maximum, 95th percentile); its export is a new CSV or JSON file in the folder *GlassTask*
-in your documents (see [docs/EXPORT.md](docs/EXPORT.md#measurement-of-one-program)).
+and sums it up (average, maximum, 95th percentile). It is kept in memory; saving it as a file needs *Read and write*.
 
 It is **off until you allow it**: in the app, *Settings → AI assistants (MCP)* sets what assistants may do – *Off*,
-*Read* or *Read & write* –, turns single commands off, and has the configuration to copy, for example:
+*Read* or *Read and write* –, lists the commands grouped into reading, measuring and writing, turns single ones off, and has the configuration to copy, for example:
 
 ```json
 { "mcpServers": { "glasstask": { "command": "C:\\Program Files\\a-better-taskmanager\\tm-mcp.exe" } } }
@@ -147,9 +146,15 @@ It is **off until you allow it**: in the app, *Settings → AI assistants (MCP)*
 
 or for Claude Code: `claude mcp add glasstask -- /path/to/tm-mcp`.
 
-*Read & write* adds one command, `add_note`: it writes a short note into GlassTask's own history, for now or for some
-seconds ago ("entered the snow area"), and the app shows it as a flag in the charts. It touches no program and no
-file of yours. Commands that act on programs (end, suspend, priority) come later, each confirmed in the app.
+*Read and write* adds the only two commands that write anything:
+
+- `add_note` writes a short note into GlassTask's own history, for now or for some seconds ago ("entered the snow
+  area"), and the app shows it as a flag in the charts.
+- `measurement_export` saves a measurement as a new CSV or JSON file in the folder *GlassTask* in your documents, never
+  over an existing one (see [docs/EXPORT.md](docs/EXPORT.md#measurement-of-one-program)). With it allowed, a
+  measurement nobody has asked for yet is also saved there when the assistant closes.
+
+They touch no program and none of your existing files. Commands that act on programs (end, suspend, priority) come later, each confirmed in the app.
 
 What a command reads goes to the AI
 service the assistant uses; turn off what it shouldn't see. The history is read from where the app keeps it, so it
