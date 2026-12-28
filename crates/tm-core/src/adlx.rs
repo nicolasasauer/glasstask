@@ -11,6 +11,7 @@
 //! published, newer ones get a new name).
 
 use std::ffi::{c_char, c_void, CStr};
+use std::ptr::NonNull;
 use std::sync::{Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
@@ -49,7 +50,9 @@ pub fn read() -> Vec<Reading> {
     }
 }
 
-type Object = *mut c_void;
+/// A pointer to an ADLX object, never null: what the library hands out is
+/// an `Option` of it (the same bits, with null as `None`).
+type Object = NonNull<c_void>;
 /// `ADLX_RESULT`; 0 is OK, 1 and 2 "already enabled/initialized".
 type Status = i32;
 
@@ -99,7 +102,7 @@ unsafe fn function<F: Copy>(object: Object, place: usize) -> F {
     const { assert!(std::mem::size_of::<F>() == std::mem::size_of::<*const c_void>()) };
     // SAFETY: an ADLX object starts with the pointer to its table (caller).
     unsafe {
-        let table = *object.cast::<*const *const c_void>();
+        let table = *object.cast::<*const *const c_void>().as_ptr();
         std::mem::transmute_copy(&*table.add(place))
     }
 }
@@ -113,14 +116,14 @@ impl Owned {
     /// # Safety
     /// `parent` must be live, with a function `(this, *mut object)` there.
     unsafe fn get(parent: Object, place: usize) -> Option<Self> {
-        let mut out: Object = std::ptr::null_mut();
+        let mut out: Option<Object> = None;
         // SAFETY: as the caller promises; `out` outlives the call.
         let status = unsafe {
-            function::<unsafe extern "system" fn(Object, *mut Object) -> Status>(parent, place)(
-                parent, &mut out,
-            )
+            function::<unsafe extern "system" fn(Object, *mut Option<Object>) -> Status>(
+                parent, place,
+            )(parent, &mut out)
         };
-        (ok(status) && !out.is_null()).then_some(Self(out))
+        out.filter(|_| ok(status)).map(Self)
     }
 
     /// As [`Owned::get`], for a function that also takes a graphics card.
@@ -128,14 +131,14 @@ impl Owned {
     /// # Safety
     /// Both must be live, with a function `(this, gpu, *mut object)` there.
     unsafe fn get_for(parent: Object, place: usize, gpu: Object) -> Option<Self> {
-        let mut out: Object = std::ptr::null_mut();
+        let mut out: Option<Object> = None;
         // SAFETY: as the caller promises; `out` outlives the call.
         let status = unsafe {
-            function::<unsafe extern "system" fn(Object, Object, *mut Object) -> Status>(
+            function::<unsafe extern "system" fn(Object, Object, *mut Option<Object>) -> Status>(
                 parent, place,
             )(parent, gpu, &mut out)
         };
-        (ok(status) && !out.is_null()).then_some(Self(out))
+        out.filter(|_| ok(status)).map(Self)
     }
 
     /// Reads a plain value; `None` when the driver refuses.
@@ -209,13 +212,12 @@ impl Adlx {
         // SAFETY: a loaded library and a NUL-terminated name.
         let initialize = unsafe { GetProcAddress(library, c"ADLXInitialize".as_ptr().cast()) }?;
         // SAFETY: the documented signature of ADLXInitialize.
-        let initialize: unsafe extern "system" fn(u64, *mut Object) -> Status =
+        let initialize: unsafe extern "system" fn(u64, *mut Option<Object>) -> Status =
             unsafe { std::mem::transmute(initialize) };
-        let mut system: Object = std::ptr::null_mut();
+        let mut system: Option<Object> = None;
         // SAFETY: valid out pointer.
-        if !ok(unsafe { initialize(VERSION, &mut system) }) || system.is_null() {
-            return None;
-        }
+        let status = unsafe { initialize(VERSION, &mut system) };
+        let system = system.filter(|_| ok(status))?;
         // SAFETY: the system object lives until ADLXTerminate, which is
         // never called; the places are those of IADLXSystem.
         let monitoring = unsafe { Owned::get(system, SYSTEM_GET_PERFORMANCE_MONITORING) }?;
@@ -240,16 +242,15 @@ impl Adlx {
             };
             let size =
                 function::<unsafe extern "system" fn(Object) -> u32>(list.0, LIST_SIZE)(list.0);
-            let at = function::<unsafe extern "system" fn(Object, u32, *mut Object) -> Status>(
-                list.0,
-                LIST_AT_GPU,
-            );
+            let at = function::<
+                unsafe extern "system" fn(Object, u32, *mut Option<Object>) -> Status,
+            >(list.0, LIST_AT_GPU);
             for i in 0..size.min(16) {
-                let mut gpu: Object = std::ptr::null_mut();
-                if !ok(at(list.0, i, &mut gpu)) || gpu.is_null() {
+                let mut gpu: Option<Object> = None;
+                let status = at(list.0, i, &mut gpu);
+                let Some(gpu) = gpu.filter(|_| ok(status)).map(Owned) else {
                     continue;
-                }
-                let gpu = Owned(gpu);
+                };
                 let mut name: *const c_char = std::ptr::null();
                 let status = function::<
                     unsafe extern "system" fn(Object, *mut *const c_char) -> Status,
