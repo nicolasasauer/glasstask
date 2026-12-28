@@ -8,6 +8,7 @@ import '../model/autostart.dart';
 import '../model/export.dart';
 import '../model/history.dart';
 import '../model/mcp.dart';
+import '../model/note_hotkey.dart' show NoteShortcut;
 import '../util/format.dart';
 import 'chart_export.dart'
     show ExportFolderPicker, pickExportFolderWithSystemDialog;
@@ -30,6 +31,9 @@ Future<HistoryRetention?> showSettingsDialog(
   bool? updateCheck,
   ValueChanged<bool>? onUpdateCheck,
   AutostartSource? autostart,
+  NoteShortcut? noteShortcut,
+  bool noteShortcutTaken = false,
+  Future<bool> Function(NoteShortcut)? onNoteShortcut,
 }) => showDialog<HistoryRetention>(
   context: context,
   builder: (context) => SettingsDialog(
@@ -43,8 +47,21 @@ Future<HistoryRetention?> showSettingsDialog(
     updateCheck: updateCheck,
     onUpdateCheck: onUpdateCheck,
     autostart: autostart,
+    noteShortcut: noteShortcut,
+    noteShortcutTaken: noteShortcutTaken,
+    onNoteShortcut: onNoteShortcut,
   ),
 );
+
+/// A key combination as it is printed on the keys.
+String noteShortcutName(AppLocalizations l10n, NoteShortcut s) => switch (s) {
+  NoteShortcut.off => l10n.noteShortcutOff,
+  NoteShortcut.ctrlShiftF11 => l10n.keysCtrlShift('F11'),
+  NoteShortcut.ctrlShiftF10 => l10n.keysCtrlShift('F10'),
+  NoteShortcut.ctrlAltF11 => l10n.keysCtrlAlt('F11'),
+  NoteShortcut.ctrlAltF10 => l10n.keysCtrlAlt('F10'),
+  NoteShortcut.pause => l10n.keyPause,
+};
 
 /// A duration as it is offered in the settings, e.g. "1 hour", "7 days".
 String retentionLabel(AppLocalizations l10n, Duration d) {
@@ -72,6 +89,9 @@ class SettingsDialog extends StatefulWidget {
     this.updateCheck,
     this.onUpdateCheck,
     this.autostart,
+    this.noteShortcut,
+    this.noteShortcutTaken = false,
+    this.onNoteShortcut,
   });
 
   final HistoryRetention current;
@@ -103,6 +123,16 @@ class SettingsDialog extends StatefulWidget {
   /// the system supports it (Windows, Linux).
   final AutostartSource? autostart;
 
+  /// The key combination that marks a moment from any program; shown (and
+  /// applied right away) when given.
+  final NoteShortcut? noteShortcut;
+
+  /// Another program has it, so it doesn't work.
+  final bool noteShortcutTaken;
+
+  /// Applies a new one; `false` if another program has it.
+  final Future<bool> Function(NoteShortcut)? onNoteShortcut;
+
   @override
   State<SettingsDialog> createState() => _SettingsDialogState();
 }
@@ -113,6 +143,21 @@ class _SettingsDialogState extends State<SettingsDialog> {
   late ChartLineStyle _line = widget.lineStyle ?? ChartLineStyle.smooth;
   late McpSettingsInfo? _mcp = widget.mcp?.load();
   late bool? _updateCheck = widget.updateCheck;
+
+  late NoteShortcut? _noteShortcut = widget.noteShortcut;
+  late bool _noteShortcutTaken = widget.noteShortcutTaken;
+
+  Future<void> _setNoteShortcut(NoteShortcut shortcut) async {
+    setState(() {
+      _noteShortcut = shortcut;
+      _noteShortcutTaken = false;
+    });
+    final ok = await widget.onNoteShortcut?.call(shortcut) ?? false;
+    // Unless another one was chosen meanwhile.
+    if (mounted && _noteShortcut == shortcut) {
+      setState(() => _noteShortcutTaken = !ok);
+    }
+  }
 
   /// `null` while it is being read.
   AutostartStatus? _autostart;
@@ -511,6 +556,35 @@ class _SettingsDialogState extends State<SettingsDialog> {
                 ),
               ],
             ),
+            if (_noteShortcut case final shortcut?) ...[
+              const SizedBox(height: Space.lg),
+              Text(l10n.noteShortcutTitle, style: theme.textTheme.titleMedium),
+              const SizedBox(height: Space.md),
+              DropdownButtonFormField<NoteShortcut>(
+                key: const Key('settings-note-shortcut'),
+                initialValue: shortcut,
+                isExpanded: true,
+                decoration: InputDecoration(
+                  labelText: l10n.noteShortcutLabel,
+                  helperText: l10n.noteShortcutHint,
+                  helperMaxLines: 5,
+                  errorText: _noteShortcutTaken && shortcut != NoteShortcut.off
+                      ? l10n.noteShortcutTaken
+                      : null,
+                  errorMaxLines: 5,
+                ),
+                items: [
+                  for (final s in NoteShortcut.values)
+                    DropdownMenuItem(
+                      value: s,
+                      child: Text(noteShortcutName(l10n, s)),
+                    ),
+                ],
+                onChanged: (s) {
+                  if (s != null) _setNoteShortcut(s);
+                },
+              ),
+            ],
             if ((widget.autostart, _autostart)
                 case (final source?, final status)
                 when status != AutostartStatus.unsupported) ...[

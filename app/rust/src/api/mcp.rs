@@ -18,6 +18,8 @@ pub struct McpSettingsInfo {
     pub disabled: Vec<String>,
     /// All reading commands, in the order to list them.
     pub tools: Vec<String>,
+    /// The commands that change something, listed after them.
+    pub write_tools: Vec<String>,
     /// The server program shipped next to the app, if this build has one.
     pub server_path: Option<String>,
 }
@@ -33,6 +35,7 @@ pub fn mcp_settings() -> McpSettingsInfo {
         },
         disabled: s.disabled,
         tools: mcp::READ_TOOLS.iter().map(|t| t.to_string()).collect(),
+        write_tools: mcp::WRITE_TOOLS.iter().map(|t| t.to_string()).collect(),
         server_path: mcp::bundled_server().map(|p| p.display().to_string()),
     }
 }

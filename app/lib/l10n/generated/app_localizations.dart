@@ -1460,7 +1460,7 @@ abstract class AppLocalizations {
   /// Dashboard: events
   ///
   /// In en, this message translates to:
-  /// **'Notable moments in the time span shown: load spikes, programs that started or ended, and background work such as virus scans or updates. They are also marked in the charts. Click one to see what was busy then.'**
+  /// **'Notable moments in the time span shown: load spikes, programs that started or ended, background work such as virus scans or updates, and your notes. They are also marked in the charts. Click one to see what was busy then.'**
   String get eventsHint;
 
   /// Dashboard: events
@@ -4142,7 +4142,7 @@ abstract class AppLocalizations {
   /// MCP dialog: why read & write can't be chosen yet
   ///
   /// In en, this message translates to:
-  /// **'Commands that change something (end, suspend, priority) come later – each one off until you turn it on, and confirmed in the app every time.'**
+  /// **'Commands that act on programs (end, suspend, priority) come later – each one off until you turn it on, and confirmed in the app every time.'**
   String get mcpWriteLater;
 
   /// MCP dialog: connect section while off
@@ -6165,6 +6165,150 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Couldn\'t be changed: {message}'**
   String autostartFailed(String message);
+
+  /// Timeline bar: button that adds a note
+  ///
+  /// In en, this message translates to:
+  /// **'Note'**
+  String get noteAdd;
+
+  /// Timeline bar: tooltip of the note button
+  ///
+  /// In en, this message translates to:
+  /// **'Note what just happened, at the moment shown or picked (N)'**
+  String get noteAddHint;
+
+  /// Note dialog title
+  ///
+  /// In en, this message translates to:
+  /// **'Add a note'**
+  String get noteAddTitle;
+
+  /// Note dialog title, and tooltip of the edit button in the event list
+  ///
+  /// In en, this message translates to:
+  /// **'Edit note'**
+  String get noteEditTitle;
+
+  /// Note dialog: the moment the note belongs to
+  ///
+  /// In en, this message translates to:
+  /// **'Set at {time}'**
+  String noteTime(String time);
+
+  /// Note dialog: text field
+  ///
+  /// In en, this message translates to:
+  /// **'What happened? (optional)'**
+  String get noteTextLabel;
+
+  /// Note dialog: example in the empty text field
+  ///
+  /// In en, this message translates to:
+  /// **'e.g. it stuttered here'**
+  String get noteTextExample;
+
+  /// Note dialog
+  ///
+  /// In en, this message translates to:
+  /// **'Save'**
+  String get noteSave;
+
+  /// Note dialog
+  ///
+  /// In en, this message translates to:
+  /// **'Delete'**
+  String get noteDelete;
+
+  /// Shown when the history can't be written
+  ///
+  /// In en, this message translates to:
+  /// **'The note could not be saved: {error}'**
+  String noteFailed(String error);
+
+  /// Event track: row of the user's notes
+  ///
+  /// In en, this message translates to:
+  /// **'Notes'**
+  String get eventKindNote;
+
+  /// A note in the event list and at its marker
+  ///
+  /// In en, this message translates to:
+  /// **'Note: {text}'**
+  String eventNote(String text);
+
+  /// A note without text
+  ///
+  /// In en, this message translates to:
+  /// **'Marked moment'**
+  String get eventNoteUntitled;
+
+  /// Settings: section of the note shortcut
+  ///
+  /// In en, this message translates to:
+  /// **'Mark a moment from any program'**
+  String get noteShortcutTitle;
+
+  /// Settings: note shortcut
+  ///
+  /// In en, this message translates to:
+  /// **'Keyboard shortcut'**
+  String get noteShortcutLabel;
+
+  /// Settings: note shortcut
+  ///
+  /// In en, this message translates to:
+  /// **'Also works in a full-screen game while GlassTask is running. A short sound confirms it; add the text later in the list of events.'**
+  String get noteShortcutHint;
+
+  /// Settings: note shortcut that could not be registered
+  ///
+  /// In en, this message translates to:
+  /// **'Another program already uses this shortcut. Choose a different one.'**
+  String get noteShortcutTaken;
+
+  /// Settings: no note shortcut
+  ///
+  /// In en, this message translates to:
+  /// **'Off'**
+  String get noteShortcutOff;
+
+  /// A key combination
+  ///
+  /// In en, this message translates to:
+  /// **'Ctrl + Shift + {key}'**
+  String keysCtrlShift(String key);
+
+  /// A key combination
+  ///
+  /// In en, this message translates to:
+  /// **'Ctrl + Alt + {key}'**
+  String keysCtrlAlt(String key);
+
+  /// The Pause key
+  ///
+  /// In en, this message translates to:
+  /// **'Pause'**
+  String get keyPause;
+
+  /// MCP dialog: what read & write allows
+  ///
+  /// In en, this message translates to:
+  /// **'Reading, and adding notes to GlassTask\'s history. No program or file is ended, changed or deleted.'**
+  String get mcpWriteHint;
+
+  /// MCP command
+  ///
+  /// In en, this message translates to:
+  /// **'Add a note'**
+  String get mcpToolAddNote;
+
+  /// MCP command
+  ///
+  /// In en, this message translates to:
+  /// **'Puts a note with a time into the history (needs “Read & write”)'**
+  String get mcpToolAddNoteHint;
 
   /// Label: the hottest spot on a graphics chip
   ///

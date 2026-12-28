@@ -8,9 +8,10 @@ import 'events.dart';
 bool isImportantEvent(EventKind kind) =>
     kind != EventKind.processStarted && kind != EventKind.processEnded;
 
-/// The order of the rows of important kinds: what most likely needs
-/// attention first.
+/// The order of the rows of important kinds: the user's own notes, then
+/// what most likely needs attention first.
 const _kindOrder = [
+  EventKind.note,
   EventKind.crashReport,
   EventKind.antivirusScan,
   EventKind.systemUpdate,

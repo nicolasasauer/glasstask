@@ -7,7 +7,8 @@ import '../frb_generated.dart';
 
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 
-// These functions are ignored because they are not marked as `pub`: `agent_file_events`, `close_agent_history`, `i64_of`, `record_sample`, `recorder`, `retention`, `stored_points`, `stored_processes_between`, `u64_of`, `with_agent`, `with_reader`
+// These functions are ignored because they are not marked as `pub`: `agent_file_events`, `close_agent_history`, `i64_of`, `record_sample`, `recorder`, `retention`, `stored_points`, `stored_processes_between`, `u64_of`, `with_agent`, `with_notes`, `with_reader`
+// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `from`
 
 /// Opens (or creates) the history database in `directory` and starts
 /// recording every sample. Replaces a history opened before.
@@ -49,6 +50,36 @@ Future<void> clearHistory() =>
 
 Future<void> recordHistoryEvents({required List<HistoryEvent> events}) =>
     RustLib.instance.api.crateApiHistoryRecordHistoryEvents(events: events);
+
+/// Adds a note at `timestamp_ms` (a moment later if there is one already);
+/// without text it is a bare mark. Returns the note as it was stored.
+Future<HistoryEvent> addHistoryNote({
+  required PlatformInt64 timestampMs,
+  required String text,
+}) => RustLib.instance.api.crateApiHistoryAddHistoryNote(
+  timestampMs: timestampMs,
+  text: text,
+);
+
+/// Changes the text of the note at `timestamp_ms`; `false` if it is gone.
+Future<bool> setHistoryNote({
+  required PlatformInt64 timestampMs,
+  required String text,
+}) => RustLib.instance.api.crateApiHistorySetHistoryNote(
+  timestampMs: timestampMs,
+  text: text,
+);
+
+/// Deletes the note at `timestamp_ms`; `false` if it is gone already.
+Future<bool> deleteHistoryNote({required PlatformInt64 timestampMs}) => RustLib
+    .instance
+    .api
+    .crateApiHistoryDeleteHistoryNote(timestampMs: timestampMs);
+
+/// The notes added since the last call, such as an assistant's (written by
+/// the MCP server, another program). The first call returns none.
+Future<List<HistoryEvent>> takeHistoryNotes() =>
+    RustLib.instance.api.crateApiHistoryTakeHistoryNotes();
 
 /// Writes what is buffered and closes the history (e.g. before its files
 /// are moved or deleted). Recording stops until it is opened again.

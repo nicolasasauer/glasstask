@@ -98,6 +98,19 @@ abstract interface class HistoryService {
   /// Stored events between [fromMs] and [toMs], oldest first.
   Future<List<MonitorEvent>> events(int fromMs, int toMs);
 
+  /// Adds a note at [timestampMs] (a moment later if there is one
+  /// already), as it was stored.
+  Future<MonitorEvent> addNote(int timestampMs, String text);
+
+  /// Changes the text of the note at [timestampMs]; `false` if it is gone.
+  Future<bool> setNote(int timestampMs, String text);
+
+  /// Deletes the note at [timestampMs]; `false` if it is gone already.
+  Future<bool> deleteNote(int timestampMs);
+
+  /// The notes added since the last call, whoever added them.
+  Future<List<MonitorEvent>> takeNotes();
+
   /// When the oldest stored data was recorded.
   Future<int?> oldestMs();
 }
@@ -118,6 +131,9 @@ MonitorEvent? eventFromStored(rust.HistoryEvent e) {
       bytes: int.tryParse(space < 0 ? d : d.substring(0, space)),
       path: space < 0 ? null : d.substring(space + 1),
     );
+  }
+  if (kind == EventKind.note) {
+    return MonitorEvent(e.timestampMs, kind, text: detail);
   }
   if (kind == EventKind.swapGrew) {
     // Stored as "<bytes> <process bytes>".
@@ -149,10 +165,12 @@ MonitorEvent? eventFromStored(rust.HistoryEvent e) {
 }
 
 /// The detail column of a stored event: the drive of a busy drive, the
-/// amounts of a swap growth, the size and path of a file event.
+/// amounts of a swap growth, the size and path of a file event, a note's
+/// text.
 String? storedDetail(MonitorEvent e) => switch (e.kind) {
   EventKind.swapGrew => '${e.bytes ?? 0} ${e.processBytes ?? 0}',
   EventKind.bigFile || EventKind.cacheGrew => '${e.bytes ?? 0} ${e.path ?? ''}',
+  EventKind.note => e.text,
   _ => e.drive?.name,
 };
 
@@ -177,6 +195,8 @@ class RustHistoryService implements HistoryService {
         fullSeconds: retention.full.inSeconds,
         downsampledSeconds: retention.downsampled.inSeconds,
       );
+      // From here on, notes added by others are noticed.
+      unawaited(rust.takeHistoryNotes().then((_) {}, onError: (_) {}));
       // So the MCP server finds the history; it works without, too.
       if (!Platform.isAndroid) {
         unawaited(
@@ -256,6 +276,25 @@ class RustHistoryService implements HistoryService {
   Future<List<MonitorEvent>> events(int fromMs, int toMs) async => [
     for (final e in await rust.historyEvents(fromMs: fromMs, toMs: toMs))
       ?eventFromStored(e),
+  ];
+
+  @override
+  Future<MonitorEvent> addNote(int timestampMs, String text) async =>
+      eventFromStored(
+        await rust.addHistoryNote(timestampMs: timestampMs, text: text),
+      )!;
+
+  @override
+  Future<bool> setNote(int timestampMs, String text) =>
+      rust.setHistoryNote(timestampMs: timestampMs, text: text);
+
+  @override
+  Future<bool> deleteNote(int timestampMs) =>
+      rust.deleteHistoryNote(timestampMs: timestampMs);
+
+  @override
+  Future<List<MonitorEvent>> takeNotes() async => [
+    for (final e in await rust.takeHistoryNotes()) ?eventFromStored(e),
   ];
 
   @override

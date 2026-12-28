@@ -6,6 +6,7 @@
 
 #include <memory>
 
+#include "note_hotkey.h"
 #include "win32_window.h"
 #include "window_mode.h"
 
@@ -32,6 +33,9 @@ class FlutterWindow : public Win32Window {
 
   // The mini view's window changes, over a method channel.
   std::unique_ptr<WindowMode> window_mode_;
+
+  // The key combination that marks a moment from any program.
+  std::unique_ptr<NoteHotkey> note_hotkey_;
 };
 
 #endif  // RUNNER_FLUTTER_WINDOW_H_

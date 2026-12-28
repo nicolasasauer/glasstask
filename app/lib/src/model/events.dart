@@ -38,6 +38,10 @@ enum EventKind {
   /// A cache folder ([MonitorEvent.path]) grew fast, by
   /// [MonitorEvent.bytes].
   cacheGrew,
+
+  /// A note of the user's, or of an assistant ([MonitorEvent.text]; none
+  /// for a bare mark). No two notes share a timestamp.
+  note,
 }
 
 /// Something notable at one moment, shown as a marker on the charts and in
@@ -54,6 +58,7 @@ class MonitorEvent {
     this.bytes,
     this.processBytes,
     this.path,
+    this.text,
   });
 
   final int timestampMs;
@@ -74,6 +79,9 @@ class MonitorEvent {
 
   /// For [EventKind.bigFile] the file, for [EventKind.cacheGrew] the folder.
   final String? path;
+
+  /// For [EventKind.note]: what it says.
+  final String? text;
 
   @override
   String toString() => 'MonitorEvent($timestampMs, $kind, $process)';

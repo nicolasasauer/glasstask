@@ -187,6 +187,7 @@ enum StatusEventKind {
   crashReport,
   bigFile,
   cacheGrew,
+  note,
 }
 
 /// The traffic light; a higher one is worse.

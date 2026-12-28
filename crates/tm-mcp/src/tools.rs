@@ -1,5 +1,6 @@
 //! The tools: what each one reads and how it answers. All of them only
-//! read; an export of a measurement writes a new file.
+//! read, except `add_note`, which writes to the app's own history, and an
+//! export of a measurement, which writes a new file.
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
@@ -169,7 +170,8 @@ fn notes(stores: &[(&str, HistoryStore)], from: u64, to: u64) -> Vec<StoredEvent
     list
 }
 
-/// The tool definitions, in the order of [`tm_core::mcp::READ_TOOLS`].
+/// The tool definitions, in the order of [`tm_core::mcp::READ_TOOLS`]
+/// and [`tm_core::mcp::WRITE_TOOLS`].
 pub fn definitions() -> Vec<Value> {
     let none = json!({"type": "object", "properties": {}});
     let minutes = |default: u32, what: &str| {
@@ -273,7 +275,8 @@ pub fn definitions() -> Vec<Value> {
              names a program only when it explains a real share of it; otherwise it says \
              the cause is not visible. Busy drives and new files carry the process that \
              was writing the most then (busiest_disk_process – the likely, not a proven, \
-             cause). Duplicates are removed.",
+             cause). Duplicates are removed. kind note is a note the user or an assistant \
+             set, with its text (none if only the moment was marked).",
             json!({"type": "object", "properties": {
                 "minutes": minutes(60, "to look"),
                 "limit": limit(50, 500),
@@ -413,9 +416,26 @@ pub fn definitions() -> Vec<Value> {
                 "format": {"type": "string", "enum": ["csv", "json"], "default": "csv"},
             }}),
         ),
+        (
+            "add_note",
+            "Add a note",
+            "Puts a short note into GlassTask's history, at this moment or some seconds ago, \
+             such as 'entered the snow area' or 'it stuttered here'. It shows as a marker in \
+             the app's charts and in the events tool (kind note), so that what the user did \
+             or noticed can be matched with the measurements. Changes nothing else on the \
+             computer.",
+            json!({"type": "object", "required": ["text"], "properties": {
+                "text": {"type": "string", "minLength": 1,
+                         "maxLength": tm_core::history_store::NOTE_MAX_CHARS,
+                         "description": "What happened, in a few words."},
+                "seconds_ago": {"type": "number", "minimum": 0, "maximum": MAX_NOTE_AGE_S, "default": 0,
+                                "description": "How many seconds ago it happened."},
+            }}),
+        ),
     ];
     defs.into_iter()
         .map(|(name, title, description, schema)| {
+            let writes = tm_core::mcp::WRITE_TOOLS.contains(&name);
             json!({
                 "name": name,
                 "title": title,
@@ -423,9 +443,9 @@ pub fn definitions() -> Vec<Value> {
                 "inputSchema": schema,
                 "annotations": {
                     "title": title,
-                    "readOnlyHint": name != "measurement_export",
+                    "readOnlyHint": !writes && name != "measurement_export",
                     "destructiveHint": false,
-                    "idempotentHint": !matches!(
+                    "idempotentHint": !writes && !matches!(
                         name,
                         "measurement_start" | "measurement_stop" | "measurement_export"
                     ),
@@ -460,6 +480,7 @@ pub fn call(
         "measurement_start" | "measurement_stop" | "measurement_result" | "measurement_export" => {
             ctx.measurement(name, args, settings)
         }
+        "add_note" => add_note(args, settings),
         _ => Err(format!("unknown tool: {name}")),
     }
 }
@@ -1100,6 +1121,29 @@ fn events(args: &Value, ctx: &Context, settings: &McpSettings) -> Result<Value, 
     }))
 }
 
+/// How far back a note can be set: a day.
+const MAX_NOTE_AGE_S: f64 = 24.0 * 3600.0;
+
+fn add_note(args: &Value, settings: &McpSettings) -> Result<Value, String> {
+    let text = str_arg(args, "text")
+        .and_then(tm_core::history_store::note_text)
+        .ok_or("text is required")?;
+    let ago = num_arg(args, "seconds_ago", 0.0);
+    if !(0.0..=MAX_NOTE_AGE_S).contains(&ago) {
+        return Err("seconds_ago must be between 0 and 86400 (one day)".into());
+    }
+    let at = now_ms().saturating_sub((ago * 1000.0) as u64);
+    let dir = settings.history_dir.as_ref().ok_or_else(no_history)?;
+    // Only the app's history: the background service's belongs to another
+    // user.
+    let mut store = HistoryStore::open_for_notes(dir)
+        .map_err(|e| format!("GlassTask's history can't be written to: {e}"))?;
+    let note = store
+        .add_note(at, &text)
+        .map_err(|e| format!("the note could not be saved: {e}"))?;
+    Ok(json!({"saved": true, "time": iso(note.timestamp_ms), "text": text}))
+}
+
 /// Network shares and device paths (`\\host\share`, `//host/share`,
 /// `\\?\`, `\\.\`): on Windows even looking at one authenticates to that
 /// host with the user's credentials. Windows takes `/` and `\` alike, in
@@ -1559,7 +1603,10 @@ mod tests {
             .iter()
             .map(|d| d["name"].as_str().unwrap().to_string())
             .collect();
-        assert_eq!(names, tm_core::mcp::READ_TOOLS);
+        assert_eq!(
+            names,
+            [tm_core::mcp::READ_TOOLS, tm_core::mcp::WRITE_TOOLS].concat()
+        );
     }
 
     #[test]

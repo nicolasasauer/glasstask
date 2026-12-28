@@ -94,6 +94,49 @@ class FakeHistory implements HistoryService {
       if (e.timestampMs >= fromMs && e.timestampMs <= toMs) e,
   ];
 
+  /// Added by someone else, until taken.
+  List<MonitorEvent> foreignNotes = [];
+
+  @override
+  Future<MonitorEvent> addNote(int timestampMs, String text) async {
+    if (error case final e?) throw StateError(e);
+    final note = MonitorEvent(
+      timestampMs,
+      EventKind.note,
+      text: text.isEmpty ? null : text,
+    );
+    storedEvents = [...storedEvents, note];
+    return note;
+  }
+
+  bool _hasNote(int ms) =>
+      storedEvents.any((e) => e.kind == EventKind.note && e.timestampMs == ms);
+
+  @override
+  Future<bool> setNote(int timestampMs, String text) async {
+    if (!await deleteNote(timestampMs)) return false;
+    await addNote(timestampMs, text);
+    return true;
+  }
+
+  @override
+  Future<bool> deleteNote(int timestampMs) async {
+    if (!_hasNote(timestampMs)) return false;
+    storedEvents = [
+      for (final e in storedEvents)
+        if (e.kind != EventKind.note || e.timestampMs != timestampMs) e,
+    ];
+    return true;
+  }
+
+  @override
+  Future<List<MonitorEvent>> takeNotes() async {
+    final taken = foreignNotes;
+    foreignNotes = [];
+    storedEvents = [...storedEvents, ...taken];
+    return taken;
+  }
+
   @override
   Future<int?> oldestMs() async =>
       stored.isEmpty ? null : stored.first.timestampMs;
