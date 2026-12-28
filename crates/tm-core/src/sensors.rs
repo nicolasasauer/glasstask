@@ -1132,7 +1132,7 @@ mod imp {
             Self
         }
 
-        pub fn read(&mut self) -> SensorsSnapshot {
+        pub fn read(&mut self, _gpus: Option<&[crate::gpu::GpuSensors]>) -> SensorsSnapshot {
             SensorsSnapshot::default()
         }
     }
