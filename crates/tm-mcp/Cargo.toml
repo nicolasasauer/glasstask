@@ -8,6 +8,8 @@ repository.workspace = true
 publish = false
 
 [dependencies]
+# Local time with its offset for measurements (already used by `trash`).
+jiff = "1"
 serde_json = "1"
 tm-core = { path = "../tm-core" }
 
