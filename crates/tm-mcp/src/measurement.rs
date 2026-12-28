@@ -947,6 +947,8 @@ mod tests {
             swap_bytes: None,
             net_received_bytes_per_sec: None,
             net_sent_bytes_per_sec: None,
+            gpu_dedicated_bytes: None,
+            gpu_shared_bytes: None,
         }
     }
 
